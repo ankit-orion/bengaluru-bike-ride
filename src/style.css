@@ -56,3 +56,5 @@ html,body{margin:0;height:100%;background:#0b0d10;overflow:hidden;font:500 15px/
 #fade.on{opacity:1}
 @media (max-width:700px){#bigmap .bar span{display:none}}
 #sayNote{position:absolute;left:50%;top:26%;transform:translate(-50%,-50%);pointer-events:none;max-width:80vw;text-align:center;font:600 16px/1.35 inherit;font-family:inherit;color:#fff;background:#000b;border:1px solid #fff5;border-radius:10px;padding:12px 16px}
+
+#madeby{font-size:14px;margin:20px 0 0;opacity:.9}#madeby a{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}#madeby+#credit{margin-top:10px}

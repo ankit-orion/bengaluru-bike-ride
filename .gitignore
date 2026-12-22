@@ -4,3 +4,4 @@ dist
 .DS_Store
 data/city_small_backup.json
 shots/hypercar_vs_reference.jpg
+.env*

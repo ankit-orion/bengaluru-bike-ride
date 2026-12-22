@@ -5,3 +5,6 @@ dist
 data/city_small_backup.json
 shots/hypercar_vs_reference.jpg
 .env*
+data/raw_city
+data/osm_extract
+data/raw_25km

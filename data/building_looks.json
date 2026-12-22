@@ -6,6 +6,80 @@
       "colour": "#e2cfae",
       "kind": "house",
       "seen": "East neighbour of the takeUforward building on 22nd Cross Road, HSR Sector 2: a two-storey cream house with arched windows and a stone-clad ground floor and compound wall. Street View picture dated Nov 2025."
+    },
+    "way/1241312588": {
+      "levels": 5,
+      "colour": "#c5c8cc",
+      "kind": "commercial",
+      "seen": "North side, west of 20th Main Road: a five-floor grey commercial block with shop boards on the lower floors. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1241312590": {
+      "levels": 4,
+      "colour": "#a85a40",
+      "kind": "apartments",
+      "seen": "North side, next to it: brick-red and cream flats over a parking floor. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1236977551": {
+      "levels": 3,
+      "colour": "#e4e4e1",
+      "kind": "house",
+      "seen": "North side, second plot east of the office: a modern white and grey three-floor house with an ochre gate. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/349797846": {
+      "levels": 3,
+      "colour": "#d8d9d6",
+      "kind": "house",
+      "seen": "North side, third plot east of the office: a light grey three-floor house with bay windows. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1236977550": {
+      "levels": 4,
+      "colour": "#ebe9e4",
+      "kind": "retail",
+      "seen": "North side further east: a four-floor white building with a maroon band and a salon on the ground floor. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1562201219": {
+      "levels": 5,
+      "colour": "#5f7486",
+      "material": "glass",
+      "kind": "office",
+      "seen": "South side, opposite the office: a five-floor block with a full glass front and an open ground floor (it stands across this plot and the next). 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1562201217": {
+      "levels": 5,
+      "colour": "#5f7486",
+      "material": "glass",
+      "kind": "office",
+      "seen": "South side, opposite the office: the same five-floor glass-fronted block. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1562201220": {
+      "levels": 4,
+      "colour": "#ece8e1",
+      "kind": "apartments",
+      "seen": "South side, west of the glass block: white and brick-red flats, four floors. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1562201221": {
+      "levels": 3,
+      "colour": "#eeece8",
+      "kind": "house",
+      "seen": "South side: a white three-floor house with a pitched gable and a brown gate (plot matched by position, could be one plot off). 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1562201215": {
+      "levels": 3,
+      "colour": "#e3d6b8",
+      "kind": "house",
+      "seen": "South side further east: a cream house with a rounded front behind a compound wall. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1562201213": {
+      "levels": 3,
+      "colour": "#e6d9b5",
+      "kind": "retail",
+      "seen": "South side, east end: a cream building with shop boards over the ground floor. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
+    },
+    "way/1562201214": {
+      "levels": 2,
+      "colour": "#f0eee9",
+      "kind": "retail",
+      "seen": "South side, east end: a low white building with a cafe and outdoor seating. 22nd Cross Road, HSR Sector 2. Street View picture dated Nov 2025."
     }
   }
 }

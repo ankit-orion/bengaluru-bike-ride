@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Ride a bicycle through Bengaluru</title>
+<meta name="description" content="Fly over MG Road, land on a bicycle and ride through Church Street, Brigade Road and Cubbon Park, in your browser.">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud" hidden>
+  <div id="place"><div id="area"></div><div id="street"></div><div id="streetKn"></div></div>
+  <div id="near"></div>
+  <canvas id="map" width="360" height="360" title="Open the map (T)"></canvas>
+  <div id="speed"><span id="kmh">0</span><small>km/h</small></div>
+  <div id="keys"><b>W</b> pedal <b>S</b> brake, hold to go back <b>A</b><b>D</b> steer <b>Shift</b> sprint <b>Space</b> bell <b>V</b> view <b>drag</b> look <b>M</b> sound</div>
+  <div id="sayNote" hidden></div>
+  <div id="focusNote" hidden>The keyboard is not on the ride. Click the picture to keep riding.</div>
+  <button id="viewBtn" type="button" title="Switch between the rider's eyes and the view from behind (V)">View</button>
+  <button id="mapBtn" type="button" title="Open the map and click a place to go there (T)">Map</button>
+</div>
+<div id="bigmap" hidden>
+  <canvas></canvas>
+  <div class="bar"><b>Map</b><span>Click a place to go there. Drag to move, scroll to zoom.</span></div>
+  <div class="tools"><button type="button" data-do="in" title="Zoom in">+</button><button type="button" data-do="out" title="Zoom out">−</button><button type="button" data-do="me" title="Show where I am">◎</button></div>
+  <button type="button" class="x" data-do="close" title="Close the map (Esc)">Close</button>
+  <div class="tip" hidden></div>
+  <div class="note" hidden></div>
+</div>
+<div id="fade"></div>
+<div id="cover">
+  <div id="coverBox">
+    <h1>Bengaluru, <span id="byRide">by bicycle</span></h1>
+    <p id="coverSub">MG Road · Church Street · Brigade Road · Cubbon Park</p>
+    <div id="pick" role="radiogroup" aria-label="Choose what to ride">
+      <button type="button" role="radio" aria-checked="true" data-ride="cycle"><span class="pic"></span><span class="nm">Cycle</span><span class="tp">up to 38 km/h</span></button>
+      <button type="button" role="radio" aria-checked="false" data-ride="moto"><span class="pic"></span><span class="nm">Motorbike</span><span class="tp">up to 130 km/h</span></button>
+      <button type="button" role="radio" aria-checked="false" data-ride="car"><span class="pic"></span><span class="nm">Supercar</span><span class="tp">up to 340 km/h</span></button>
+    </div>
+    <button id="go" disabled>Loading the city…</button>
+    <p id="credit">Map data © OpenStreetMap contributors. Sky, trees and shop interiors from Poly Haven, materials from ambientCG, sounds from Freesound (all CC0). People from Microsoft Rocketbox (MIT). Shop names are the ones recorded on OpenStreetMap; the signboard designs are not the real ones.</p>
+  </div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

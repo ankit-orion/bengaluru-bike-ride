@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>People test</title>
+<style>html, body { margin: 0; height: 100%; background: #222; overflow: hidden; } canvas { display: block; width: 100vw; height: 100vh; } #log { position: fixed; left: 8px; top: 6px; color: #fff; font: 12px/1.3 monospace; text-shadow: 0 0 3px #000; white-space: pre; }</style>
+</head>
+<body>
+<canvas id="view"></canvas><div id="log">loading…</div>
+<script type="module">
+// Stand-alone check of src/people.js. Nothing animates by itself: call __t.step(n, dt) to advance and draw.
+//   __t.show('row' | 'one' | 'phases' | 'group' | 'walk' | 'street', options)   choose what is on the ground
+//   __t.show('seat', { kind: 'scooter', people: [{ i: 3, pose: 'scooter', helm: 1 }, { i: 9, pose: 'pillion_s', off: [0, 0.02, -0.32] }] })   a vehicle with people on it
+//   __t.cam(x, y, z, tx, ty, tz, fov)                                           place the camera
+//   __t.step(n, dt)                                                             advance time and draw
+//   __t.info()                                                                  draw calls, triangles, models
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { loadCrowd, buildPeople } from '/src/people.js';
+import { Roads } from '/src/roads.js';
+import { buildVehicleGeometry, createVehicleMaterials } from '/src/vehicles.js';
+
+const canvas = document.getElementById('view'), log = document.getElementById('log');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.95; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(); const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 3000);
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.06;
+let SH = 115; const setShadow = (h) => { SH = h; Object.assign(sun.shadow.camera, { left: -h, right: h, top: h, bottom: -h, near: 10, far: 900 }); sun.shadow.camera.updateProjectionMatrix(); }; setShadow(115);
+scene.add(sun, sun.target); const sunDir = new THREE.Vector3(0.45, 0.72, 0.35).normalize();
+
+// ground: paving-grey with a one-metre grid, so a sliding foot shows
+{ const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#8d8a84'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#6f6c67'; g.lineWidth = 3; g.strokeRect(0, 0, 256, 256); g.strokeStyle = '#84817b'; g.lineWidth = 1; for (let i = 64; i < 256; i += 64) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3000, 3000); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 })); ground.receiveShadow = true; scene.add(ground); window.__ground = ground; }
+
+const uniforms = { uTime: { value: 0 } };
+let current = null, eye = { x: 0, z: 0 }, people = null, crowd = null, city = null, roads = null;
+const draw = () => { sun.target.position.set(camera.position.x, 0, camera.position.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 400); sun.target.updateMatrixWorld(); renderer.render(scene, camera); };
+const lcg = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+const shows = {
+  // every model side by side. o: { clip, angle, dist (forces a level of detail), gap }
+  row(o) { const A = crowd.avatars; return () => A.forEach((av, i) => crowd.add(av, av.clips[o.clip || 'idle'] || av.meta.clips[0], (i - (A.length - 1) / 2) * (o.gap || 0.95), 0, 0, o.angle || 0, 1, 1, o.same ? 0 : i * 0.37, 1, o.dist ?? 5, o.tint || 0)); },
+  // a few chosen models side by side. o: { ids: [0, 4, 10], clip, gap, dist, angle }
+  pick(o) { const l = (o.ids || [0, 4, 10]).map((i) => crowd.avatars[i]).filter(Boolean); return () => l.forEach((av, i) => crowd.add(av, av.clips[o.clip || 'idle'], (i - (l.length - 1) / 2) * (o.gap || 0.8), 0, 0, o.angle || 0, 1, 1, 0, 1, o.dist ?? 2.5, 0)); },
+  one(o) { const av = crowd.avatars[o.i || 0]; return () => crowd.add(av, av.clips[o.clip || 'idle'], 0, 0, 0, o.angle || 0, o.scale || 1, 1, o.phase || 0, o.rate ?? 1, o.dist ?? 3); },
+  // one model at n moments of one clip, left to right
+  phases(o) { const av = crowd.avatars[o.i || 0], c = av.clips[o.clip || 'walk_a'], n = o.n || 4; return () => { for (let k = 0; k < n; k++) crowd.add(av, c, (k - (n - 1) / 2) * (o.gap || 1.1), 0, 0, o.angle ?? Math.PI / 2, 1, 1, (k / n) * (c.frames / c.fps), 0, o.dist ?? 3); }; },
+  // a loose crowd of n around the origin
+  group(o) { const r = lcg(o.seed || 7), l = []; const A = crowd.avatars; for (let k = 0; k < (o.n || 30); k++) { const av = A[Math.floor(r() * A.length)]; const ids = ['walk_a', 'walk_b', 'walk_c', 'walk_d', 'idle', 'look', 'phone']; l.push({ tint: Math.floor(r() * 12), av, c: av.clips[ids[Math.floor(r() * ids.length)]], x: (r() - 0.5) * (o.w || 16), z: (r() - 0.5) * (o.d || 10), a: r() * 6.28, s: 0.93 + r() * 0.13, ph: r() * 30 }); }
+    return () => { for (const p of l) crowd.add(p.av, p.c, p.x, 0, p.z, p.a, p.s, 1, p.ph, 1, Math.hypot(p.x - eye.x, p.z - eye.z), p.tint); }; },
+  // one walker carried along +z at the speed its clip reports, the way the game moves it
+  walk(o) { const av = crowd.avatars[o.i || 0], c = av.clips[o.clip || 'walk_a'], rate = o.rate ?? 1, sc = o.scale ?? 1; return () => { const z = c.speed * rate * sc * uniforms.uTime.value * (o.still ? 0 : 1); crowd.add(av, c, 0, 0, z, 0, sc, 1, 0, rate, o.dist ?? 3); window.__t.walkerZ = z; }; },
+};
+
+// a vehicle at the origin, facing +z, and the people on it: each at the vehicle's seat anchor plus `off`
+let VM = null; const vehicles = new Map(); const vehicle = (kind) => { VM ||= createVehicleMaterials(); let v = vehicles.get(kind); if (!v) { const g = buildVehicleGeometry(kind, 0), grp = new THREE.Group(); for (const name of ['paint', 'trim', 'glass', 'chrome', 'lights', 'interior', 'plate']) { if (!g[name] || !g[name].attributes.position.count) continue; const im = new THREE.InstancedMesh(g[name], VM[name], 1); im.setMatrixAt(0, new THREE.Matrix4()); if (name === 'paint') im.setColorAt(0, new THREE.Color(0xc9cccf)); if (name === 'glass') im.renderOrder = 2; im.castShadow = name !== 'glass'; im.receiveShadow = true; im.frustumCulled = false; grp.add(im); } scene.add(grp); vehicles.set(kind, (v = { g, grp })); } return v; };
+shows.seat = (o) => { for (const v of vehicles.values()) v.grp.visible = false; const v = vehicle(o.kind || 'scooter'); v.grp.visible = !o.bare; v.grp.rotation.set(0, 0, o.lean || 0); v.grp.children.forEach((im) => { if (im.instanceColor) { im.setColorAt(0, new THREE.Color(o.color ?? 0xc9cccf)); im.instanceColor.needsUpdate = true; } }); const a = v.g.anchors.seat, m = new THREE.Matrix4().makeRotationZ(o.lean || 0), p = new THREE.Vector3();
+  return () => { for (const r of o.people || []) { const av = crowd.avatars[r.i || 0], off = r.off || [0, 0, 0]; p.set(a[0] + off[0], a[1] + off[1], a[2] + off[2]).applyMatrix4(m); crowd.seat(av, av.clips[r.pose], p.x, p.y, p.z, 0, o.lean || 0, r.scale || 1, r.phase || 0, o.dist ?? 3, r.tint || 0, r.helm || 0, 0, true); } }; };
+
+window.__t = {
+  ready: (async () => {
+    const tex = await new HDRLoader().loadAsync('/sky/sky_2k.hdr'); tex.mapping = THREE.EquirectangularReflectionMapping; scene.background = tex; scene.environment = tex; scene.backgroundIntensity = 0.85; scene.environmentIntensity = 0.85;
+    crowd = await loadCrowd({ scene, uniforms }); window.__t.crowd = crowd; log.textContent = crowd.avatars.length + ' models'; return crowd.avatars.length;
+  })(),
+  uniforms, scene, camera, renderer, THREE, sun, setShadow,
+  // the three shading parts of people.js, each 0 to 1: normal map, roughness map, softer light on skin
+  fx(n = 1, r = 1, k = 1) { crowd.fx.set(n, r, k); },
+  // a board between the sun and the origin, so whoever stands there is in shade
+  shade(on) { if (!this._board) { this._board = new THREE.Mesh(new THREE.BoxGeometry(9, 0.1, 9), new THREE.MeshStandardMaterial({ color: 0x777777 })); this._board.castShadow = true; this._board.position.copy(sunDir).multiplyScalar(14); this._board.lookAt(0, 0, 0); this._board.rotateX(Math.PI / 2); scene.add(this._board); } this._board.visible = !!on; },
+  sunFrom(x, y, z) { sunDir.set(x, y, z).normalize(); },
+  // the picture's colour around a point given in page pixels (mean of 7 x 7)
+  px(x, y) { const v = renderer.domElement, c = document.createElement('canvas'); c.width = c.height = 7; const g = c.getContext('2d'); g.drawImage(v, Math.round(x * v.width / innerWidth) - 3, Math.round(y * v.height / innerHeight) - 3, 7, 7, 0, 0, 7, 7); const d = g.getImageData(0, 0, 7, 7).data; const o = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) o[k] += d[i + k] / 49; return o.map(Math.round); },
+  show(name, o = {}) { if (people) people.crowd.group.visible = false; crowd.group.visible = true; if (name !== 'seat') for (const v of vehicles.values()) v.grp.visible = false; current = shows[name](o); },
+  vehicle,
+  // the real placement code on the real street map, around (x, z)
+  async street(x, z) { if (!city) { city = await (await fetch('/data/city.json')).json(); roads = new Roads(city); } if (!people) people = await buildPeople({ scene, roads, city, uniforms }); crowd.group.visible = false; people.crowd.group.visible = true; eye = { x, z }; current = 'street'; window.__t.people = people; window.__t.roads = roads; return people.total; },
+  cam(x, y, z, tx, ty, tz, fov = 68) { camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); camera.fov = fov; camera.updateProjectionMatrix(); eye = { x, z }; },
+  step(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) uniforms.uTime.value += dt; if (current === 'street') people.update(dt, eye); else if (current) { crowd.begin(); current(); crowd.end(); } draw(); log.textContent = 't ' + uniforms.uTime.value.toFixed(2) + '  calls ' + renderer.info.render.calls + '  tris ' + renderer.info.render.triangles; return uniforms.uTime.value; },
+  info() { const i = renderer.info; return { calls: i.render.calls, triangles: i.render.triangles, programs: i.programs.length, textures: i.memory.textures, models: crowd.avatars.map((a) => a.name + ' ' + a.meta.tris.join('/')) }; },
+};
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+</script>
+</body>
+</html>

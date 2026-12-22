@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bike and rider test</title>
+<style>html,body{margin:0;height:100%;background:#222;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+// Standalone look at the cycle and its rider with the game's light. Rendered on demand.
+// From the console: __t.view(yawDeg, pitchDeg, dist, [x, y, z]), __t.pose({ crank, steer, stop }), __t.bg('#fff').
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { makeBike } from './src/bikemodel.js';
+const Q = new URLSearchParams(location.search);
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(Q.get('bg') ? '#' + Q.get('bg') : '#8f959c');
+const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.05, 200);
+const sun = new THREE.DirectionalLight(0xffecd0, 4.6); sun.position.set(5.5, 7.4, 3.8); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.02;
+Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 30 }); scene.add(sun, sun.target);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0x9a9a98, roughness: 0.95 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const render = () => renderer.render(scene, camera);
+new HDRLoader().load('/sky/sky_2k.hdr', (tex) => { tex.mapping = THREE.EquirectangularReflectionMapping; scene.environment = tex; scene.environmentIntensity = 0.55; window.__t.sky = true; render(); });
+const bike = makeBike(); scene.add(bike.root); bike.root.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
+const T = window.__t = { THREE, scene, camera, renderer, bike, render, rider: null,
+  view(yaw = 60, pitch = 12, dist = 3.4, at = [0, 0.75, 0.1]) { const a = yaw * Math.PI / 180, p = pitch * Math.PI / 180; camera.position.set(at[0] + Math.sin(a) * Math.cos(p) * dist, at[1] + Math.sin(p) * dist, at[2] + Math.cos(a) * Math.cos(p) * dist); camera.lookAt(at[0], at[1], at[2]); render(); },
+  pose({ crank = 0, steer = 0, spin = 0, stop = 0, look = 0 } = {}) { bike.crank.rotation.x = -crank; for (const p of bike.pedals) p.rotation.x = crank; bike.steer.rotation.y = steer; bike.frontWheel.rotation.x = -spin; bike.rearWheel.rotation.x = -spin; if (T.rider) T.rider.update({ crank, steer, stop, look, dt: 0 }); render(); },
+  bg(c) { scene.background = new THREE.Color(c); ground.visible = c !== '#fff' && c !== '#ffffff'; render(); } };
+if (Q.get('rider') !== '0') import('./src/rider.js').then((m) => m.loadRider()).then((r) => { T.rider = r; bike.root.add(r.group); T.pose({}); T.ready = true; }).catch((e) => { T.err = e.message; T.ready = true; console.warn(e); });
+else T.ready = true;
+T.view(); addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); render(); });
+</script>
+</body>
+</html>

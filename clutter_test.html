@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Street clutter test</title>
+<style>html,body{margin:0;height:100%;background:#222;overflow:hidden}canvas{display:block;width:100vw;height:100vh}#log{position:fixed;left:8px;top:8px;font:12px/1.4 monospace;color:#fff;background:rgba(0,0,0,.55);padding:6px 8px;white-space:pre;max-width:60vw}</style>
+</head>
+<body>
+<canvas id="view"></canvas><div id="log">loading…</div>
+<script type="module">
+// Stand-alone page for looking at src/clutter.js. Renders only when asked:
+//   __t.cam(x, y, z, yawDeg, pitchDeg)   yaw 0 looks north (-z), 90 east; then __t.step()
+//   __t.look(x, y, z, tx, ty, tz)        camera at x,y,z looking at tx,ty,tz
+//   __t.step()                           draw one frame, returns { calls, tris }
+//   __t.clutterOn(false)                 hide the clutter (to measure its cost)
+//   __t.person(x, z)                     stand a 1.7 m figure there for scale
+//   __t.near('cartFruit', x, z)          nearest placed objects of that kind
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { makeGroundMaterials, surface, setAniso } from '/src/materials.js';
+import { Roads } from '/src/roads.js';
+import { buildGround } from '/src/ground.js';
+import { buildClutter } from '/src/clutter.js';
+
+const Q = new URLSearchParams(location.search), log = document.getElementById('log'); const say = (t) => { log.textContent = t; };
+const canvas = document.getElementById('view'); const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(+(Q.get('dpr') || 1)); renderer.setSize(innerWidth, innerHeight); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.95; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 6000); scene.fog = new THREE.FogExp2(0xb9c6d2, 0.00078);
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.06; const SH = 115; Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 10, far: 900 }); sun.shadow.camera.updateProjectionMatrix(); scene.add(sun, sun.target);
+const sunDir = new THREE.Vector3(0.556, 0.740, 0.378).normalize();
+const T = window.__t = { scene, camera, renderer, THREE, ready: false, err: null, chunks: [], notes: [] };
+
+async function boot() {
+  const city = await (await fetch('/data/city.json')).json();
+  try { const tex = await new HDRLoader().loadAsync('/sky/sky_2k.hdr'); tex.mapping = THREE.EquirectangularReflectionMapping; scene.background = tex; scene.environment = tex; scene.backgroundIntensity = 0.85; scene.environmentIntensity = 0.85; } catch (e) { T.notes.push('sky: ' + e.message); scene.background = new THREE.Color(0xb9c6d2); scene.add(new THREE.HemisphereLight(0xcfe0f0, 0x8a8478, 1.2)); }
+  const roads = new Roads(city); { const ml = city.metro.lines; roads.metroNear = (x, z) => { for (const l of ml) for (let i = 0; i + 3 < l.length; i += 2) { const ax = l[i], az = l[i + 1], dx = l[i + 2] - ax, dz = l[i + 3] - az; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < 38) return true; } return false; }; }
+  const gm = makeGroundMaterials(); const ground = buildGround(city, gm, roads); for (const c of ground.chunks) { scene.add(c); T.chunks.push(c); } for (const m of roads.buildMarkings(city, gm.paint)) scene.add(m);
+  const far = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6f7468 })); far.position.y = -0.4; scene.add(far);
+  // buildings: the real ones if their modules load, plain blocks otherwise
+  let bld = null;
+  try { const F = await import('/src/facades.js'), B = await import('/src/buildings.js'); const ftex = F.makeFacadeTextures(Q.has('lowtex') ? 512 : 1024, 8); const wallMat = F.makeFacadeMaterial(ftex); const roofMat = surface('concrete045', { size: 5, macroAmt: 0.4 }); roofMat.vertexColors = true; bld = B.buildBuildings(city, roads, wallMat, roofMat); }
+  catch (e) { T.notes.push('buildings fell back to blocks: ' + e.message); console.warn(e); const { Grid } = await import('/src/core.js'); const grid = new Grid(32), grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.9 });
+    const pos = []; for (const b of city.buildings) { const p = b.p.map((v) => v / 100), n = p.length / 2; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < n; i++) { x0 = Math.min(x0, p[i * 2]); x1 = Math.max(x1, p[i * 2]); z0 = Math.min(z0, p[i * 2 + 1]); z1 = Math.max(z1, p[i * 2 + 1]); const j = (i + 1) % n; pos.push(p[i * 2], 0, p[i * 2 + 1], p[j * 2], 0, p[j * 2 + 1], p[j * 2], b.h, p[j * 2 + 1], p[i * 2], 0, p[i * 2 + 1], p[j * 2], b.h, p[j * 2 + 1], p[i * 2], b.h, p[i * 2 + 1]); } grid.add({ ring: Float32Array.from(p), holes: [], bb: [x0, z0, x1, z1] }, x0, z0, x1, z1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.material.side = THREE.DoubleSide; m.castShadow = m.receiveShadow = true; grp.add(m); grp.userData = { x: 0, z: 0, range: 1e9 }; bld = { chunks: [grp], grid, fronts: [] }; }
+  for (const c of bld.chunks) { scene.add(c); T.chunks.push(c); }
+  const uniforms = { uTime: { value: 0 } }; let trees = null;
+  if (!Q.has('notrees')) try { const TR = await import('/src/trees.js'); trees = await TR.buildTrees(city, uniforms); for (const c of trees.chunks) { scene.add(c); T.chunks.push(c); } } catch (e) { T.notes.push('trees: ' + e.message); console.warn(e); }
+  try { const S = await import('/src/signs.js'); const signs = S.buildSigns(city, bld.fronts, roads, false); for (const c of signs.chunks) { scene.add(c); T.chunks.push(c); } if (signs.boards) scene.add(signs.boards); } catch (e) { T.notes.push('signs: ' + e.message); }
+  try { const PR = await import('/src/props.js'); scene.add(PR.buildProps(city, roads).group); } catch (e) { T.notes.push('props: ' + e.message); }
+  const t0 = performance.now(); const clutter = await buildClutter({ city, roads, ground, bld, trees, uniforms }); T.buildMs = Math.round(performance.now() - t0);
+  const cg = []; for (const c of clutter.chunks) { scene.add(c); T.chunks.push(c); cg.push(c); }
+  Object.assign(T, { city, roads, ground, bld, trees, clutter, stats: clutter.stats, uniforms });
+  let clutterOn = true; T.clutterOn = (on) => { clutterOn = on; return on; };
+  const people = new THREE.Group(); scene.add(people);
+  T.person = (x, z) => { const y = ground.onRoad(x, z) ? 0 : 0.15; const m = new THREE.MeshStandardMaterial({ color: 0x3a5f9a, roughness: 0.8 }), sk = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 0.8 }); const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.05, 4, 10), m); body.position.set(x, y + 0.73, z); const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 8), sk); head.position.set(x, y + 1.585, z); for (const o of [body, head]) { o.castShadow = true; people.add(o); } return [x, y, z]; };
+  T.clearPeople = () => { people.clear(); };
+  T.cam = (x, y, z, yaw = 0, pitch = 0) => { camera.position.set(x, y, z); camera.rotation.set((pitch * Math.PI) / 180, (-yaw * Math.PI) / 180, 0, 'YXZ'); return T.step(); };
+  T.look = (x, y, z, tx, ty, tz) => { camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); return T.step(); };
+  T.step = (dt = 1 / 30) => { uniforms.uTime.value += dt; const c = camera.position; camera.updateMatrixWorld(); clutter.prewarm(c.x, c.z, 20); clutter.update(dt, camera);
+    const half = Math.max(SH, Math.min(820, c.y * 2.4)); const sc = sun.shadow.camera; if (sc.right !== half) { sc.left = sc.bottom = -half; sc.right = sc.top = half; sc.updateProjectionMatrix(); }
+    sun.target.position.set(c.x, 0, c.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 400); sun.target.updateMatrixWorld();
+    const view = Math.max(1500, c.y * 8); for (const g of T.chunks) { const d = Math.hypot(g.userData.x - c.x, g.userData.z - c.z); g.visible = d < (g.userData.range || view) && d >= (g.userData.minRange || 0); if (g.userData.clutter !== undefined && !clutterOn) g.visible = false; }
+    renderer.info.autoReset = true; renderer.render(scene, camera); const r = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; say(`calls ${r.calls}  tris ${r.tris}  cam ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.z.toFixed(1)}\n${T.notes.join('\n')}`); return r; };
+  let showM = null; T.show = (names, x, z, step, perRow) => { if (showM) { scene.remove(showM); showM.geometry.dispose(); } showM = clutter.showcase(names, x, z, step, perRow); scene.add(showM); return names.length; };
+  T.near = (name, x, z, n = 5) => { const out = []; for (const c of clutter.cells) for (const it of c.inst) if (it[0] === name || (name.endsWith('*') && it[0].startsWith(name.slice(0, -1)))) out.push([it[0], +it[1].toFixed(1), +it[3].toFixed(1), +Math.hypot(it[1] - x, it[3] - z).toFixed(1), +it[4].toFixed(2)]); out.sort((a, b) => a[3] - b[3]); return out.slice(0, n); };
+  addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+  const at = (Q.get('at') || '40,1.6,30,270,0').split(',').map(Number); T.cam(...at); T.ready = true;
+}
+boot().catch((e) => { console.error(e); T.err = e.stack || String(e); say('error: ' + T.err); });
+</script>
+</body>
+</html>

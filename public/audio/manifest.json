@@ -1,0 +1,296 @@
+{
+ "amb_city": {
+  "file": "amb_city.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 50.0,
+  "channels": 2
+ },
+ "amb_side": {
+  "file": "amb_side.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 40.0,
+  "channels": 2
+ },
+ "amb_park": {
+  "file": "amb_park.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 40.0,
+  "channels": 2
+ },
+ "bike_roll": {
+  "file": "bike_roll.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 8.5,
+  "channels": 1
+ },
+ "bike_freewheel": {
+  "file": "bike_freewheel.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 4.054,
+  "channels": 1
+ },
+ "wind": {
+  "file": "wind.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 12.5,
+  "channels": 1
+ },
+ "eng_car": {
+  "file": "eng_car.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 6.625,
+  "channels": 1
+ },
+ "eng_auto": {
+  "file": "eng_auto.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 6.415,
+  "channels": 1
+ },
+ "eng_bus": {
+  "file": "eng_bus.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 6.707,
+  "channels": 1
+ },
+ "eng_bike": {
+  "file": "eng_bike.mp3",
+  "gain": 1,
+  "loop": true,
+  "seconds": 6.129,
+  "channels": 1
+ },
+ "bell_1": {
+  "file": "bell_1.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 0.89,
+  "channels": 1
+ },
+ "bell_2": {
+  "file": "bell_2.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 1.24,
+  "channels": 1
+ },
+ "brake": {
+  "file": "brake.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 1.15,
+  "channels": 1
+ },
+ "horn_car_1": {
+  "file": "horn_car_1.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 0.68,
+  "channels": 1
+ },
+ "horn_car_2": {
+  "file": "horn_car_2.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 0.48,
+  "channels": 1
+ },
+ "horn_car_3": {
+  "file": "horn_car_3.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 0.33,
+  "channels": 1
+ },
+ "horn_auto_1": {
+  "file": "horn_auto_1.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 1.159,
+  "channels": 1
+ },
+ "horn_auto_2": {
+  "file": "horn_auto_2.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 0.32,
+  "channels": 1
+ },
+ "horn_bus": {
+  "file": "horn_bus.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 1.83,
+  "channels": 1
+ },
+ "metro_pass": {
+  "file": "metro_pass.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 12.0,
+  "channels": 2
+ },
+ "kerb": {
+  "file": "kerb.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 0.98,
+  "channels": 1
+ },
+ "crash": {
+  "file": "crash.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 0.9,
+  "channels": 1
+ },
+ "dog": {
+  "file": "dog.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 0.64,
+  "channels": 1
+ },
+ "crow": {
+  "file": "crow.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 1.24,
+  "channels": 1
+ },
+ "eng_bullet_1": {
+  "file": "eng_bullet_1.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 9.169,
+  "channels": 1,
+  "hz": 4.25
+ },
+ "eng_bullet_2": {
+  "file": "eng_bullet_2.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.5,
+  "channels": 1,
+  "hz": 8.01
+ },
+ "eng_bullet_3": {
+  "file": "eng_bullet_3.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.503,
+  "channels": 1,
+  "hz": 11.92
+ },
+ "eng_bullet_4": {
+  "file": "eng_bullet_4.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.81,
+  "channels": 1,
+  "hz": 17.28
+ },
+ "eng_bullet_5": {
+  "file": "eng_bullet_5.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.716,
+  "channels": 1,
+  "hz": 22.35
+ },
+ "eng_bullet_6": {
+  "file": "eng_bullet_6.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.408,
+  "channels": 1,
+  "hz": 26.98
+ },
+ "eng_supra_1": {
+  "file": "eng_supra_1.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 1.517,
+  "channels": 1,
+  "hz": 84.3
+ },
+ "eng_supra_2": {
+  "file": "eng_supra_2.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 1.115,
+  "channels": 1,
+  "hz": 116.9
+ },
+ "eng_supra_3": {
+  "file": "eng_supra_3.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 1.507,
+  "channels": 1,
+  "hz": 163.2
+ },
+ "eng_supra_4": {
+  "file": "eng_supra_4.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.99,
+  "channels": 1,
+  "hz": 201.9
+ },
+ "eng_supra_5": {
+  "file": "eng_supra_5.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.815,
+  "channels": 1,
+  "hz": 236.4
+ },
+ "eng_supra_6": {
+  "file": "eng_supra_6.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.492,
+  "channels": 1,
+  "hz": 278.3
+ },
+ "eng_supra_7": {
+  "file": "eng_supra_7.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.6,
+  "channels": 1,
+  "hz": 338.4
+ },
+ "eng_supra_8": {
+  "file": "eng_supra_8.wav",
+  "gain": 1,
+  "loop": true,
+  "seconds": 0.899,
+  "channels": 1,
+  "hz": 393.7
+ },
+ "splash_big": {
+  "file": "splash_big.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 4.6,
+  "channels": 2
+ },
+ "splash_small": {
+  "file": "splash_small.mp3",
+  "gain": 1,
+  "loop": false,
+  "seconds": 2.0,
+  "channels": 2
+ }
+}

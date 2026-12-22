@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trees and grass test</title>
+<style>html, body { margin: 0; height: 100%; background: #222; overflow: hidden; } canvas { display: block; width: 100vw; height: 100vh; } #log { position: fixed; left: 8px; top: 6px; color: #fff; font: 12px/1.3 monospace; text-shadow: 0 0 3px #000; white-space: pre; }</style>
+</head>
+<body>
+<canvas id="view"></canvas><div id="log">loading…</div>
+<script type="module">
+// Stand-alone check of src/trees.js and src/grass.js. Nothing animates by itself: call __t.step(n, dt) to advance and draw.
+//   await __t.ready
+//   __t.show('lods')              every species (columns, 24 m apart) at level 0 (z = 0), level 1 (z = -30) and as far pictures (z = -60)
+//   __t.show('street')            two rows of mixed trees along a 12 m road, levels chosen by distance as in the game
+//   __t.show('one', { sp, level }) one tree at the origin
+//   await __t.city()              the real map's trees, grass ground and grass blades; then __t.cam(...) anywhere on the map
+//   __t.cam(x, y, z, tx, ty, tz, fov)
+//   __t.step(n, dt)               advance time, let levels settle, draw
+//   __t.info()                    draw calls, triangles, how many trees at each level
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { loadTreeKit, makeTreeSystem, buildTrees } from '/src/trees.js';
+import { makePost } from '/src/post.js';
+
+const Q = new URLSearchParams(location.search);
+const canvas = document.getElementById('view'), log = document.getElementById('log');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.95; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(); const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 6000);
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.06;
+const setShadow = (h) => { Object.assign(sun.shadow.camera, { left: -h, right: h, top: h, bottom: -h, near: 10, far: 900 }); sun.shadow.camera.updateProjectionMatrix(); }; setShadow(115);
+scene.add(sun, sun.target); const sunDir = new THREE.Vector3(0.45, 0.72, 0.35).normalize();
+const post = Q.get('ao') === '0' ? null : makePost(renderer, scene, camera);   // the game draws through this (4x MSAA target + ambient occlusion)
+
+// plain ground: paving grey with a one-metre grid
+let plain; { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#8d8a84'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#6f6c67'; g.lineWidth = 3; g.strokeRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3000, 3000); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  plain = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 })); plain.receiveShadow = true; scene.add(plain); }
+
+const uniforms = { uTime: { value: 0 } };
+let kit = null, systems = [], cityTrees = null, grass = null, cityGround = null;
+const draw = () => { sun.target.position.set(camera.position.x, 0, camera.position.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 400); sun.target.updateMatrixWorld(); if (grass) grass.update(camera); if (post) post.render(); else renderer.render(scene, camera); };
+const clear = () => { for (const s of systems) scene.remove(s.root); systems = []; if (cityTrees) cityTrees.system.root.visible = false; if (grass) for (const c of grass.chunks) c.visible = false; if (cityGround) cityGround.visible = false; plain.visible = true; };
+const add = (list, opt) => { const s = makeTreeSystem(kit, list, uniforms, opt); scene.add(s.root); systems.push(s); return s; };
+const tree = (x, z, sp, i = 0) => ({ x, y: 0, z, s: 1, vy: 1, yaw: i * 2.4, sp, tint: [1, 1, 1] });
+const lcg = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+const shows = {
+  lods() { const n = kit.species.length; for (let L = 0; L < 3; L++) add(kit.species.map((s, i) => tree((i - (n - 1) / 2) * 24, -L * 30, i)), { force: L }); },
+  one(o) { add([tree(0, 0, o.sp || 0, o.i || 0)], { force: o.level ?? 0 }); },
+  street(o) { const r = lcg(o.seed || 3), l = [], n = kit.species.length; for (let k = 0; k < (o.n || 60); k++) for (const side of [-1, 1]) { if (r() < 0.25) continue; const v = 0.86 + r() * 0.2, h = r() - 0.5; l.push({ x: side * (o.half || 7.5) + (r() - 0.5), y: 0.13, z: -k * (o.gap || 12) + r() * 3, s: 0.8 + r() * 0.35, vy: 0.94 + r() * 0.14, yaw: r() * 6.28, sp: o.sp ?? Math.floor(r() * n), tint: [v * (1 + h * 0.16), v, v * (1 - h * 0.22)] }); } add(l, o.lod || {}); },
+};
+
+window.__t = {
+  ready: (async () => {
+    const tex = await new HDRLoader().loadAsync('/sky/sky_2k.hdr'); tex.mapping = THREE.EquirectangularReflectionMapping; scene.background = tex; scene.environment = tex; scene.backgroundIntensity = 0.85; scene.environmentIntensity = 0.85;
+    kit = await loadTreeKit(uniforms); window.__t.kit = kit; log.textContent = kit.species.map((s) => s.meta.id + ' ' + s.meta.lods.map((l) => l.tris).join('/')).join('\n'); return kit.species.length;
+  })(),
+  uniforms, scene, camera, renderer, THREE, sun, sunDir, setShadow, post, get systems() { return systems; }, get grass() { return grass; }, get cityTrees() { return cityTrees; },
+  show(name, o = {}) { clear(); shows[name](o); },
+  // the real map: its trees where city.json puts them, the grass ground and the blades
+  async city() { clear(); plain.visible = false;
+    if (!cityTrees) { const city = await (await fetch('/data/city.json')).json(); window.__t.cityData = city; const { Roads } = await import('/src/roads.js'), { buildGround } = await import('/src/ground.js'), { makeGroundMaterials } = await import('/src/materials.js');
+      const roads = new Roads(city), ground = buildGround(city, makeGroundMaterials(), roads); cityGround = new THREE.Group(); for (const c of ground.chunks) cityGround.add(c); scene.add(cityGround);
+      cityTrees = await buildTrees(city, uniforms); scene.add(cityTrees.system.root);
+      const gm = await import('/src/grass.js').catch((e) => { console.warn('grass not loaded:', e.message); return null; }); if (gm) { grass = await gm.buildGrass({ city, ground, uniforms }); for (const c of grass.chunks) scene.add(c); } }
+    cityTrees.system.root.visible = true; cityGround.visible = true; if (grass) for (const c of grass.chunks) c.visible = true; return cityTrees.count; },
+  cam(x, y, z, tx, ty, tz, fov = 68) { camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); camera.fov = fov; camera.updateProjectionMatrix(); },
+  step(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { uniforms.uTime.value += dt; renderer.info.reset(); draw(); } const r = renderer.info.render; log.textContent = 't ' + uniforms.uTime.value.toFixed(2) + '  calls ' + r.calls + '  tris ' + r.triangles; return uniforms.uTime.value; },
+  info() { const r = renderer.info.render; const all = [...systems, ...(cityTrees && cityTrees.system.root.visible ? [cityTrees.system] : [])]; return { calls: r.calls, triangles: r.triangles, levels: all.map((s) => ({ ...s.stats })), programs: renderer.info.programs.length, textures: renderer.info.memory.textures }; },
+};
+renderer.info.autoReset = false;
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if (post) post.setSize(); });
+</script>
+</body>
+</html>

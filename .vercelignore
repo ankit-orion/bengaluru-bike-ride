@@ -1,0 +1,8 @@
+node_modules
+dist
+data
+shots
+pipeline
+*_test.html
+dev_*.js
+vehicle_debug.js

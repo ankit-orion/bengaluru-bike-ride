@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Facade test</title>
+<style>html,body{margin:0;height:100%;background:#111;overflow:hidden}#view{position:fixed;inset:0;width:100%;height:100%;display:block}#msg{position:fixed;left:8px;top:6px;font:12px/1.3 Menlo,monospace;color:#fff;text-shadow:0 1px 2px #000;white-space:pre}</style>
+</head>
+<body>
+<canvas id="view"></canvas><div id="msg">loading</div>
+<script type="module">
+// Stand-alone look at the buildings only: sky, sun, ground, walls. Renders when asked.
+// window.__ft.cam(x, y, z, yaw, pitch) then window.__ft.render(); yaw 0 looks north, forward = (sin yaw, -cos yaw).
+import { THREE } from '/src/core.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { makeGroundMaterials, surface, setAniso } from '/src/materials.js';
+import { Roads } from '/src/roads.js';
+import { buildGround } from '/src/ground.js';
+import { makeFacadeTextures, makeFacadeMaterial } from '/src/facades.js';
+import { buildBuildings } from '/src/buildings.js';
+
+const Q = new URLSearchParams(location.search);
+const msg = document.getElementById('msg');
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+renderer.setPixelRatio(+(Q.get('dpr') || 1)); renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.95;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 6000);
+const HAZE = new THREE.Color(0xb9c6d2); scene.fog = new THREE.FogExp2(HAZE, 0.00078); scene.background = HAZE;
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.1);
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.06;
+const SH = 115; Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 10, far: 900 }); sun.shadow.camera.updateProjectionMatrix();
+scene.add(sun, sun.target);
+const sunDir = new THREE.Vector3(0.45, 0.72, 0.35).normalize();
+const ft = window.__ft = { scene, camera, renderer, THREE, ready: false, errors: [], chunks: [], view: 1500 };
+addEventListener('error', (e) => ft.errors.push(String(e.message)));
+addEventListener('unhandledrejection', (e) => ft.errors.push(String(e.reason && e.reason.stack || e.reason)));
+
+async function loadSky() {
+  const tex = await new HDRLoader().loadAsync('/sky/sky_2k.hdr'); tex.mapping = THREE.EquirectangularReflectionMapping;
+  const d = tex.image.data, w = tex.image.width, h = tex.image.height; let best = -1, bx = 0, by = 0; const half = tex.type === THREE.HalfFloatType;
+  for (let y = 0; y < h / 2; y += 2) for (let x = 0; x < w; x += 2) { const i = (y * w + x) * 4; const v = half ? THREE.DataUtils.fromHalfFloat(d[i]) + THREE.DataUtils.fromHalfFloat(d[i + 1]) : d[i] + d[i + 1]; if (v > best) { best = v; bx = x; by = y; } }
+  const u = (bx + 0.5) / w, v = (by + 0.5) / h; const phi = (u - 0.5) * Math.PI * 2, theta = v * Math.PI;
+  const dir = new THREE.Vector3(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi));
+  { let r = 0, g = 0, b = 0, n = 0; const yy = Math.floor(h * 0.485); for (let x = 0; x < w; x += 8) { const i = (yy * w + x) * 4; const f = (k) => (half ? THREE.DataUtils.fromHalfFloat(d[i + k]) : d[i + k]); r += Math.min(f(0), 4); g += Math.min(f(1), 4); b += Math.min(f(2), 4); n++; } HAZE.setRGB((r / n) * 0.9, (g / n) * 0.9, (b / n) * 0.9); scene.fog.color.copy(HAZE); }
+  sunDir.copy(dir).normalize(); if (sunDir.y < 0.25) { sunDir.y = 0.45; sunDir.normalize(); }
+  scene.background = tex; scene.environment = tex; scene.backgroundIntensity = 0.85; scene.environmentIntensity = 0.85;
+  ft.sunDir = sunDir;
+}
+
+ft.cam = (x, y, z, yaw = 0, pitch = 0) => { camera.position.set(x, y, z); camera.rotation.set(pitch, -yaw, 0, 'YXZ'); return ft; };
+ft.render = () => {
+  const c = camera.position; sun.target.position.set(c.x, 0, c.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 400); sun.target.updateMatrixWorld();
+  for (const g of ft.chunks) { const d = Math.hypot(g.userData.x - c.x, g.userData.z - c.z); g.visible = d < (g.userData.range || ft.view) && d >= (g.userData.minRange || 0); }
+  renderer.info.autoReset = false; renderer.info.reset(); renderer.render(scene, camera);
+  const i = renderer.info.render; ft.info = { calls: i.calls, tris: i.triangles }; msg.textContent = `calls ${i.calls}  tris ${i.triangles}  cam ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.z.toFixed(1)}`; return ft.info;
+};
+ft.shot = (x, y, z, yaw, pitch) => { ft.cam(x, y, z, yaw, pitch); return ft.render(); };
+// stand `dist` metres out from the wall point (mx, mz) whose outward normal is (nx, nz), `side` metres to the right, and look at the wall (dyaw turns right)
+ft.go = (mx, mz, nx, nz, dist, side = 0, h = 1.6, pitch = 0, dyaw = 0) => ft.shot(mx + nx * dist + nz * side, h, mz + nz * dist - nx * side, Math.atan2(-nx, nz) + dyaw, pitch);
+// street-facing walls of buildings of one kind near a point, nearest first
+ft.find = (kind, x, z, r = 250, minL = 8) => { const out = [], roads = ft.world.roads; ft.world.city.buildings.forEach((b, bi) => { if (b.k !== kind) return; const p = b.p, n = p.length / 2; let best = null; for (let i = 0; i < n; i++) { const ax = p[i * 2] / 100, az = p[i * 2 + 1] / 100, j = (i + 1) % n, bx = p[j * 2] / 100, bz = p[j * 2 + 1] / 100, L = Math.hypot(bx - ax, bz - az); if (L < minL) continue; const nx = (bz - az) / L, nz = -(bx - ax) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2; if (Math.hypot(mx - x, mz - z) > r) continue; const nr = roads.nearest(mx + nx * 2, mz + nz * 2, 20, (q) => q.k <= 4 || q.k === 6); if (!nr) continue; const tx = nr.px - mx, tz = nr.pz - mz, td = Math.hypot(tx, tz) || 1; if ((tx * nx + tz * nz) / td < 0.6) continue; if (!best || L > best.L) best = { bi, mx: +mx.toFixed(1), mz: +mz.toFixed(1), nx: +nx.toFixed(2), nz: +nz.toFixed(2), L: +L.toFixed(1), h: b.h, l: b.l, d: +Math.hypot(mx - x, mz - z).toFixed(0) }; } if (best) out.push(best); }); return out.sort((a, b) => a.d - b.d).slice(0, 6); };
+// time a number of frames (GPU finish forced by a 1 pixel read)
+ft.time = (n = 30) => { const gl = renderer.getContext(), px = new Uint8Array(4); ft.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t0 = performance.now(); for (let i = 0; i < n; i++) { ft.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return (performance.now() - t0) / n; };
+
+async function boot() {
+  const city = await (await fetch('/data/city.json')).json(); await loadSky();
+  const roads = new Roads(city); const gm = makeGroundMaterials();
+  { const ml = city.metro.lines; roads.metroNear = (x, z) => { for (const l of ml) for (let i = 0; i + 3 < l.length; i += 2) { const ax = l[i], az = l[i + 1], dx = l[i + 2] - ax, dz = l[i + 3] - az; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < 38) return true; } return false; }; }
+  const ground = buildGround(city, gm, roads); for (const c of ground.chunks) scene.add(c);
+  for (const m of roads.buildMarkings(city, gm.paint)) scene.add(m);
+  const far = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6f7468 })); far.position.y = -0.4; scene.add(far);
+  const t0 = performance.now();
+  const ftex = makeFacadeTextures(Q.has('lowtex') ? 512 : 1024, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const t1 = performance.now();
+  const wallMat = makeFacadeMaterial(ftex); const roofMat = surface('concrete045', { size: 5, macroAmt: 0.4 }); roofMat.vertexColors = true;
+  const bld = buildBuildings(city, roads, wallMat, roofMat); for (const c of bld.chunks) scene.add(c);
+  const t2 = performance.now();
+  if (bld.extras) for (const c of bld.extras) scene.add(c);
+  ft.chunks = [...ground.chunks, ...bld.chunks, ...(bld.extras || [])]; ft.world = { city, roads, ground, bld, ftex, wallMat };
+  ft.build = { textures: Math.round(t1 - t0), buildings: Math.round(t2 - t1) };
+  ft.cam(40, 1.6, 30, -Math.PI / 2, 0); ft.render(); ft.ready = true; msg.textContent += `  build ${ft.build.textures} + ${ft.build.buildings} ms`;
+}
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if (ft.ready) ft.render(); });
+boot().catch((e) => { console.error(e); ft.errors.push(String(e.stack || e)); msg.textContent = 'failed: ' + e.message; });
+</script>
+</body>
+</html>

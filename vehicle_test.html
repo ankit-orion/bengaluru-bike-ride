@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vehicle test</title>
+<style>html,body{margin:0;height:100%;background:#222;overflow:hidden}canvas{display:block;width:100vw;height:100vh}#log{position:fixed;left:8px;top:6px;color:#fff;font:12px/1.3 monospace;text-shadow:0 1px 2px #000;white-space:pre}</style>
+</head>
+<body>
+<canvas id="c"></canvas><div id="log"></div>
+<script type="module">
+// Standalone look at the vehicle models with the game's lighting and materials.
+// Rendered on demand. From the console: __t.view('auto', 'f34'), __t.lod(1), __t.info().
+// The player's vehicles (buildPlayerVehicle), put back together from their pieces, stand at the end of the row as
+// 'supercar_p', 'motorbike_p' and 'cruiser_p' (its fork turns with the front wheel): __t.view('supercar_p', 'side'), __t.spin(1), __t.steer(0.4), __t.wheel(1.5),
+// __t.eye('supercar_p', yawDeg, pitchDeg, fov) looks out from the driver's eye, __t.explode(0.4) pulls the pieces apart.
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { surface } from './src/materials.js';
+import * as V from './src/vehicles.js';
+
+const canvas = document.getElementById('c'), log = document.getElementById('log');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.95;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 6000);
+const sunDir = new THREE.Vector3(0.556, 0.740, 0.378).normalize();
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.1);
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03;
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 120 });
+scene.add(sun, sun.target);
+
+let pending = 0;
+const render = () => { renderer.render(scene, camera); };
+const later = () => { if (!pending) { pending = 1; requestAnimationFrame(() => { pending = 0; render(); }); } };
+THREE.DefaultLoadingManager.onLoad = later;
+new HDRLoader().load('/sky/sky_2k.hdr', (tex) => {
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  scene.background = tex; scene.environment = tex; scene.backgroundIntensity = 0.85; scene.environmentIntensity = 0.85;
+  window.__t.sky = true; later();
+});
+
+const ground = new THREE.PlaneGeometry(300, 300);
+{ const uv = ground.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 300, uv.getY(i) * 300); }
+const gm = new THREE.Mesh(ground, surface('asphalt030', { size: 4, color: 0x8f8d8a }));
+gm.rotation.x = -Math.PI / 2; gm.receiveShadow = true; scene.add(gm);
+
+const COLORS = { hatch: 0x9a1f1f, sedan: 0xc9cccf, suv: 0xf2f2f0, auto: 0x1f6a2e, bus: 0x2f5fa8, scooter: 0x1f6f7a, motorbike: 0x1c1d20, tempo: 0xf0f0ee, supercar: 0xb3160f, cruiser: 0x0a0a0c };
+const mats = V.createVehicleMaterials();
+const oldGlass = new THREE.MeshStandardMaterial({ color: 0x27323a, roughness: 0.04, metalness: 1, envMapIntensity: 1.5 });
+const group = new THREE.Group(); scene.add(group);
+const place = {};
+let curLod = 0, glassMode = 'new';
+
+function build(lod = 0) {
+  curLod = lod;
+  for (const c of [...group.children]) group.remove(c);
+  let x = 0, t0 = performance.now();
+  const built = V.VEHICLE_KINDS.map((k) => V.buildVehicleGeometry(k, lod));
+  const ms = performance.now() - t0;
+  V.VEHICLE_KINDS.forEach((kind, i) => {
+    const g = built[i], obj = new THREE.Group();
+    x += 5;
+    for (const part of V.VEHICLE_PARTS) {
+      const geo = g[part.name];
+      if (!geo || !geo.attributes.position.count) continue;
+      let m = mats[part.name];
+      if (part.name === 'paint') { m = mats.paint.clone(); m.color.set(COLORS[kind]); }
+      if (part.name === 'glass' && glassMode === 'old') m = oldGlass;
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.castShadow = part.name !== 'glass' || glassMode === 'old'; mesh.receiveShadow = true;
+      if (part.name === 'glass') mesh.renderOrder = 2;
+      obj.add(mesh);
+    }
+    obj.position.set(x, 0, 0);
+    place[kind] = { x, g };
+    x += 5;
+    group.add(obj);
+  });
+  // the player's vehicles, put together from their pieces
+  for (const kind of ['supercar', 'motorbike', 'cruiser']) {
+    let P; try { P = V.buildPlayerVehicle(kind); } catch (e) { console.error('player ' + kind, e); continue; }
+    const obj = new THREE.Group(), id = kind + '_p';
+    const meshes = (parts, parent) => {
+      for (const part of V.VEHICLE_PARTS) {
+        const geo = parts && parts[part.name];
+        if (!geo) continue;
+        let m = mats[part.name];
+        if (part.name === 'paint') { m = mats.paint.clone(); m.color.set(COLORS[kind]); }
+        const mesh = new THREE.Mesh(geo, m);
+        mesh.castShadow = part.name !== 'glass'; mesh.receiveShadow = true;
+        if (part.name === 'glass') mesh.renderOrder = 2;
+        parent.add(mesh);
+      }
+    };
+    meshes(P.body, obj);
+    const live = { P, wheels: [], sw: null, fork: null };
+    if (P.fork) {
+      // cruiser: the fork with bars, lamps and front mudguard turns about the steering axis and carries the front wheel
+      const g = new THREE.Group(); g.position.fromArray(P.fork.pivot); meshes(P.fork.parts, g); obj.add(g);
+      live.fork = { g, axis: new THREE.Vector3().fromArray(P.fork.axis), pivot: P.fork.pivot };
+    }
+    for (const w of P.wheels) {
+      // knuckle: steers (about Y), carries the caliper; inside it the wheel spins (about X)
+      const knuckle = new THREE.Group(), spin = new THREE.Group(), inFork = !!(live.fork && w.steer), pv = inFork ? live.fork.pivot : [0, 0, 0];
+      knuckle.position.set(w.x - pv[0], w.y - pv[1], w.z - pv[2]); knuckle.add(spin); meshes(w.parts, spin); meshes(w.hub, knuckle); (inFork ? live.fork.g : obj).add(knuckle);
+      live.wheels.push({ w, knuckle, spin, inFork, pv });
+    }
+    if (P.steeringWheel) {
+      const g = new THREE.Group(); g.position.fromArray(P.steeringWheel.pivot); meshes(P.steeringWheel.parts, g); obj.add(g);
+      live.sw = { g, axis: new THREE.Vector3().fromArray(P.steeringWheel.axis) };
+    }
+    x += 5; obj.position.set(x, 0, 0);
+    place[id] = { x, g: P, live }; x += 5;
+    group.add(obj);
+  }
+  // a 1.7 m box for scale, behind the row
+  const man = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.7, 0.25), new THREE.MeshStandardMaterial({ color: 0xb08968, roughness: 0.8 }));
+  man.position.set(-0.6, 0.85, 0); man.castShadow = true; group.add(man);
+  return ms;
+}
+
+function set(px, py, pz, tx, ty, tz, fov) {
+  camera.position.set(px, py, pz); camera.lookAt(tx, ty, tz);
+  if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  sun.target.position.set(tx, 0, tz); sun.position.copy(sun.target.position).addScaledVector(sunDir, 60);
+  sun.target.updateMatrixWorld();
+  render();
+}
+// views: f34, r34 (kerb side), f34r, r34r (driver side), side, sideR, front, rear, top
+function view(kind, name = 'f34', dist = 4.2, eye = 1.6) {
+  const p = place[kind], H = p.g.height, L = p.g.length;
+  const A = { f34: [0.72, 0.7], r34: [0.72, -0.7], f34r: [-0.72, 0.7], r34r: [-0.72, -0.7], side: [1, 0], sideR: [-1, 0], front: [0, 1], rear: [0, -1], f14: [0.4, 0.92], r14: [0.4, -0.92] }[name];
+  const ty = Math.min(H * 0.5, 0.9);
+  if (name === 'top') return set(p.x + 0.01, Math.max(5, L * 0.9), 0.4, p.x, 0, 0, 68);
+  const r = dist + (Math.abs(A[1]) > 0.5 ? L / 2 : p.g.width / 2) * 0.55;
+  log.textContent = `${kind}  ${name}  lod ${curLod}`;
+  return set(p.x + A[0] * r, eye, A[1] * r, p.x, ty, 0, 68);
+}
+// four views of one kind in one picture: front 3/4 (kerb side), rear 3/4 (driver side), side, above
+function sheet(kind, dist = 4, eye = 1.6) {
+  const p = place[kind], H = p.g.height, L = p.g.length, W = p.g.width;
+  const w = innerWidth / 2, h = innerHeight / 2, ty = Math.min(H * 0.5, 0.9);
+  const rr = (A) => dist + (Math.abs(A[1]) > 0.5 ? L / 2 : W / 2) * 0.55;
+  const V4 = [[[0.72, 0.7], 0, h], [[-0.72, -0.7], w, h], [[1, 0], 0, 0], [null, w, 0]];
+  sun.target.position.set(p.x, 0, 0); sun.position.copy(sun.target.position).addScaledVector(sunDir, 60); sun.target.updateMatrixWorld();
+  renderer.setScissorTest(true);
+  for (const [A, x, y] of V4) {
+    if (A) { const r = rr(A); camera.position.set(p.x + A[0] * r, eye, A[1] * r); camera.lookAt(p.x, ty, 0); }
+    else { camera.position.set(p.x + 0.01, Math.max(4.2, L * 0.82), 0.3); camera.lookAt(p.x, 0, 0); }
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h);
+    renderer.render(scene, camera);
+  }
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  log.textContent = `${kind}  sheet  lod ${curLod}  dist ${dist}`;
+}
+function info() {
+  const out = {};
+  for (const lod of [0, 1]) for (const k of V.VEHICLE_KINDS) {
+    const g = V.buildVehicleGeometry(k, lod); let n = 0; const parts = {};
+    for (const part of V.VEHICLE_PARTS) { const geo = g[part.name]; const c = geo ? geo.attributes.position.count / 3 : 0; parts[part.name] = c; n += c; }
+    out[k + ':' + lod] = { total: n, ...parts, L: +g.length.toFixed(3), W: +g.width.toFixed(3), H: +g.height.toFixed(3) };
+  }
+  return out;
+}
+// the player's vehicles: turn the road wheels, steer the front ones, turn the steering wheel, pull the pieces apart
+const players = () => Object.values(place).filter((p) => p.live).map((p) => p.live);
+function spin(a) { for (const L of players()) for (const q of L.wheels) q.spin.rotation.x = a; render(); }
+function steer(a) { for (const L of players()) { if (L.fork) L.fork.g.quaternion.setFromAxisAngle(L.fork.axis, a); for (const q of L.wheels) if (q.w.steer && !q.inFork) q.knuckle.rotation.y = a; } render(); }
+function wheel(a) { for (const L of players()) if (L.sw) L.sw.g.quaternion.setFromAxisAngle(L.sw.axis, a); render(); }
+function explode(d) {
+  for (const L of players()) {
+    for (const q of L.wheels) q.knuckle.position.set(q.w.x - q.pv[0] + Math.sign(q.w.x) * d, q.w.y - q.pv[1], q.w.z - q.pv[2] + (q.w.x === 0 ? Math.sign(q.w.z) * d : 0));
+    if (L.fork) L.fork.g.position.fromArray(L.fork.pivot).addScaledVector(L.fork.axis, d * 0.6);
+    if (L.sw) L.sw.g.position.fromArray(L.P.steeringWheel.pivot).addScaledVector(L.sw.axis, d);
+  }
+  render();
+}
+// out of the driver's (or rider's) eye: yaw to the left and pitch up in degrees
+function eye(kind, yaw = 0, pitch = 0, fov = 70, near = 0.08) {
+  const p = place[kind], e = p.g.anchors.eye, y = yaw * Math.PI / 180, t = pitch * Math.PI / 180;
+  camera.near = near; camera.updateProjectionMatrix();
+  log.textContent = `${kind}  eye  yaw ${yaw} pitch ${pitch} fov ${fov}`;
+  return set(p.x + e[0], e[1], e[2], p.x + e[0] + Math.sin(y) * Math.cos(t), e[1] + Math.sin(t), e[2] + Math.cos(y) * Math.cos(t), fov);
+}
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); later(); });
+window.__t = {
+  THREE, scene, camera, renderer, mats, place, set, view, sheet, info, render, spin, steer, wheel, explode, eye, V,
+  buildMs: build(0),
+  lod: (n) => { const ms = build(n); render(); return ms; },
+  glass: (mode) => { glassMode = mode; build(curLod); render(); },
+  glow: (v) => { mats.lights.userData.glow.value = v; render(); },
+  sunOff: (k = 0.15) => { sun.intensity = 3.1 * k; scene.environmentIntensity = 0.85 * k; scene.backgroundIntensity = 0.85 * k; render(); },
+};
+view('auto', 'f34');
+</script>
+</body>
+</html>

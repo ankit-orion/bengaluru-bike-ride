@@ -1,0 +1,75 @@
+{
+ "source": "Microsoft Rocketbox (MIT), see CREDITS.md",
+ "avatars": [
+  {
+   "name": "Male_Adult_15",
+   "sex": "m",
+   "look": "white kurta and pyjama, cap, beard, sandals"
+  },
+  {
+   "name": "Male_Adult_17",
+   "sex": "m",
+   "look": "blue and white track jacket, jeans"
+  },
+  {
+   "name": "Business_Male_06",
+   "sex": "m",
+   "look": "white shirt, black trousers"
+  },
+  {
+   "name": "Male_Adult_08",
+   "sex": "m",
+   "look": "light blue shirt, dark jeans"
+  },
+  {
+   "name": "Male_Adult_14",
+   "sex": "m",
+   "look": "grey shirt tucked into khaki trousers"
+  },
+  {
+   "name": "Male_Adult_04",
+   "sex": "m",
+   "look": "black jacket, curly hair"
+  },
+  {
+   "name": "Business_Male_05",
+   "sex": "m",
+   "look": "dark suit, purple shirt"
+  },
+  {
+   "name": "Female_Adult_06",
+   "sex": "f",
+   "look": "olive tunic and trousers, white head scarf"
+  },
+  {
+   "name": "Business_Female_01",
+   "sex": "f",
+   "look": "navy trouser suit, white shirt"
+  },
+  {
+   "name": "Female_Adult_05",
+   "sex": "f",
+   "look": "pink jacket, jeans"
+  },
+  {
+   "name": "Female_Adult_08",
+   "sex": "f",
+   "look": "grey T-shirt, jeans, long dark hair"
+  },
+  {
+   "name": "Female_Adult_09",
+   "sex": "f",
+   "look": "long brown cardigan, black trousers"
+  },
+  {
+   "name": "Female_Adult_03",
+   "sex": "f",
+   "look": "purple top, black trousers, short black hair"
+  },
+  {
+   "name": "Business_Female_04",
+   "sex": "f",
+   "look": "pinstripe trouser suit"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+  "about": "How real buildings look, noted by eye from street photos as a reference (no imagery is copied) and rebuilt in the game's own style. Keys are OpenStreetMap ids. levels, colour (as building:colour), material (as building:material), kind (as the building tag) replace what the map has for that building.",
+  "buildings": {
+    "way/349797785": {
+      "levels": 2,
+      "colour": "#e2cfae",
+      "kind": "house",
+      "seen": "East neighbour of the takeUforward building on 22nd Cross Road, HSR Sector 2: a two-storey cream house with arched windows and a stone-clad ground floor and compound wall. Street View picture dated Nov 2025."
+    }
+  }
+}

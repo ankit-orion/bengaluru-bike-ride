@@ -100,7 +100,7 @@ export class Bike {
       // two wheels answer the bars at once (as tightly as the steering allows at low speed, as the tyres allow at speed) and lean over by what
       // that turn needs, quickly and without swinging past it, so the machine never keeps turning after the bars are let go
       om = this.steer * Math.min(av / R.rmin, R.alat / Math.max(av, 0.5)) * (this.v < 0 ? -1 : 1) + this.steer * R.spot * (this.touching > 0 ? 2.2 : 1) * Math.max(0, 1 - av / 1.5) * (this.v < -0.05 ? -1 : 1); latA = om * this.v;
-      const dn = this.down, cmd = dn && !dn.up ? dn.lean : -clamp(Math.atan((om * av) / 9.81), -R.leanMax, R.leanMax), lw = dn ? (dn.up ? 4.5 : 10) : R.leanW, k = lw * lw; this.leanV += ((cmd - this.lean) * k - this.leanV * 2 * R.leanZ * lw) * dt; this.lean += this.leanV * dt; if (dn) om = 0;
+      const dn = this.down, cmd = dn && !dn.up ? dn.lean : -clamp(Math.atan((om * av) / 9.81), -R.leanMax, R.leanMax), lw = dn ? (dn.up ? 4.5 : 10) : R.leanW, k = lw * lw; this.leanV += ((cmd - this.lean) * k - this.leanV * 2 * R.leanZ * lw) * dt; this.lean += this.leanV * dt; if (dn) om = 0; { const lim = R.leanMax + 0.02; if (Math.abs(this.lean) > lim) { this.lean = Math.sign(this.lean) * lim; if (this.leanV * this.lean > 0) this.leanV *= -0.2; /* its lowest parts would touch the road beyond this */ } }
       this.delta = clamp(Math.atan2(R.wb * om * (this.v < 0 ? -1 : 1), Math.max(av, 1.2)) + this.steer * 0.3 * Math.max(0, 1 - av / 1.2), -R.barMax, R.barMax);
     }
     this.yawRate = om; if (this.v > 0) this.v = Math.max(0, this.v - R.scrub * Math.abs(latA) * dt);
@@ -120,7 +120,7 @@ export class Bike {
       if (loose > 0 || this.spin) { let f0x = Math.sin(this.h), f0z = -Math.cos(this.h); const wvx = f0x * this.v + this.slx, wvz = f0z * this.v + this.slz; this.h = wrapPi(this.h + this.spin * sdt); f0x = Math.sin(this.h); f0z = -Math.cos(this.h); this.v = wvx * f0x + wvz * f0z; this.slx = wvx - this.v * f0x; this.slz = wvz - this.v * f0z;
         const sl = Math.hypot(this.slx, this.slz), dec = (this.down ? 6 : R.slipDec || 9) * sdt; if (sl <= dec) { this.slx = 0; this.slz = 0; } else { this.slx *= (sl - dec) / sl; this.slz *= (sl - dec) / sl; }
         this.spin -= Math.sign(this.spin) * Math.min(Math.abs(this.spin), (two ? 5 : 3.2) * sdt); this.spin *= Math.exp(-0.9 * sdt); if (sl > 1) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 3 * Math.min(1, sl / 6) * sdt); this.x += this.slx * sdt; this.z += this.slz * sdt;
-        if (two && !this.down && sl > 2.6) this.down = { t: 0, lean: (this.slx * Math.cos(this.h) + this.slz * Math.sin(this.h) > 0 ? -1 : 1) * 1.36 }; }
+        }
       const omS = om * (1 - Math.min(1, loose / 5)); const step = this.v * sdt; let fx = Math.sin(this.h), fz = -Math.cos(this.h); /* it turns about its back wheel: that follows the path and the front swings round */ const bx = this.x - fx * rb + fx * step, bz = this.z - fz * rb + fz * step; this.h = wrapPi(this.h + omS * sdt); fx = Math.sin(this.h); fz = -Math.cos(this.h); this.x = bx + fx * rb; this.z = bz + fz * rb; this.dist += step; moved += step;
       let px = 0, pz = 0, turn = 0, n = 0, pa = 0, prad = 0; let car = null; for (const pr of PR) { const cx = this.x + fx * pr[0], cz = this.z + fz * pr[0], rad = pr[1]; if (!this.solidAt(cx, cz, rad)) continue; if (this.hitCar) car = this.hitCar;
         let ox = 0, oz = 0, got = false; for (let ring = 1; ring <= 24 && !got; ring++) { const d = ring <= 8 ? ring * 0.06 : 0.48 + (ring - 8) * 0.16; let ax = 0, az = 0; for (let k = 0; k < 16; k++) { const dx = RING[k * 2], dz = RING[k * 2 + 1]; if (!this.solidAt(cx + dx * d, cz + dz * d, rad)) { ax += dx; az += dz; got = true; } }
@@ -142,7 +142,7 @@ export class Bike {
           this.spin = clamp(this.spin + (jn * rn + jt * rt) / KK2, -(R.spinMax || 5), R.spinMax || 5); this.v = wvx * fx + wvz * fz; this.slx = wvx - this.v * fx; this.slz = wvz - this.v * fz;
           this.hitDv = hard; if (hard > 2.4) this.events.push('crash'); this.bump = Math.max(this.bump || 0, clamp(hard / 7, 0.3, 1.8)); this.stun = Math.max(this.stun, clamp(hard / 22, 0, 0.9)); this.pitchV += clamp(-(dvx * fx + dvz * fz) * 0.02, -0.5, 0.5);
           if (car && hard > 1) car.v = Math.max(0, car.v - hard * (1 - share) * 0.6); // the one it ran into is slowed too
-          if (two && !this.down && hard > (R.fall || 4)) this.down = { t: 0, lean: (dvx * Math.cos(this.h) + dvz * Math.sin(this.h) > 0 ? -1 : this.lean < 0 ? -1 : 1) * 1.36 };
+          if (two && hard > 1.5) { this.leanV += (dvx * Math.cos(this.h) + dvz * Math.sin(this.h) > 0 ? -1 : 1) * clamp(hard * 0.55, 0.8, 4.5); /* knocked over towards the side away from the blow: it rocks as far as its lowest parts allow and comes back up, it is never laid on the road */ if (hard > (R.fall || 4)) this.stun = Math.max(this.stun, 0.55); }
         } else
         if (into > 0) {
           if (into > 2.6 && dot < -0.72) { this.events.push('crash'); this.bump = 1; this.v = along - dir * Math.min(1.2, into * 0.2); } // square on: stopped and knocked back
@@ -161,10 +161,10 @@ export class Bike {
     this.lookIdle += dt; if (this.lookIdle > 1.6) { this.lookYaw = damp(this.lookYaw, 0, 2.2, dt); this.lookPitch = damp(this.lookPitch, 0, 2.2, dt); }
     this.wheelSpin += step / BG.WHEEL_R; this.roll += step;
     const g = this.group; g.position.set(this.x, this.y, this.z); g.rotation.set(0, -this.h, 0);
-    if (motor) { const mo = this.motor, two = !!R.leanMax; mo.root.rotation.z = two ? this.lean : 0; mo.pose(this.roll, this.delta, this.pitch, two ? 0 : -this.lean); return; }
+    if (motor) { const mo = this.motor, two = !!R.leanMax; mo.root.rotation.z = two ? this.lean : 0; mo.root.position.y = two ? (R.tyreR || 0.06) * (1 - Math.cos(this.lean)) : 0; mo.pose(this.roll, this.delta, this.pitch, two ? 0 : -this.lean); return; }
     { const kmh = Math.round(Math.abs(this.v) * 3.6), key = kmh + (this.reversing ? 1000 : 0); if (key !== this.dispKey) { this.dispKey = key; this.model.drawSpeed(kmh, this.reversing); } }
     // the cranks turn only while pedalling; coasting, the feet settle level
-    if (thr && this.v > 0.25) this.crank += (0.5 + 0.105 * this.v) * 6.2832 * dt; else { const lv = Math.round((this.crank - 1.5708) / Math.PI) * Math.PI + 1.5708; this.crank = damp(this.crank, lv, 3.5, dt); }
+    const tip = Math.abs(this.lean) > 0.16; if (thr && this.v > 0.25 && !tip) this.crank += (0.5 + 0.105 * this.v) * 6.2832 * dt; else if (tip) { const up = this.lean > 0 ? Math.PI : 0, lv = Math.round((this.crank - up) / 6.2832) * 6.2832 + up; this.crank = damp(this.crank, lv, 9, dt); /* leaning: the inside pedal is held at the top, as a rider does in a turn */ } else { const lv = Math.round((this.crank - 1.5708) / Math.PI) * Math.PI + 1.5708; this.crank = damp(this.crank, lv, 3.5, dt); }
     // pose the cycle and the rider
     const m = this.model; m.root.rotation.z = this.lean;
     const sd = clamp(-this.delta, -BG.STEER_MAX, BG.STEER_MAX); this.steerAngle = sd; m.steer.rotation.y = sd; m.frontWheel.rotation.x = -this.wheelSpin; m.rearWheel.rotation.x = -this.wheelSpin; m.crank.rotation.x = -this.crank;

@@ -13,7 +13,7 @@ export const RIDES = {
   cycle: {
     id: 'cycle', mass: 95, fall: 3.2, name: 'Cycle', by: 'by bicycle', top: 'up to 38 km/h',
     vmax: 7.3, sprint: 10.6, acc: 2.3, accSprint: 2.9, fade: 0.55, drag0: 0.16, drag2: 0.011, brake: 6.5, rev: 1.7, revAcc: 2.4,
-    steerIn: 4, steerOut: 7, leanMax: 0.44, rmin: 1.9, alat: 4.6, leanW: 9, leanZ: 1, spot: 0.5, barMax: 0.6, rearB: 0.66, wb: 1.12, scrub: 0.012, pitchK: 0,
+    steerIn: 4.5, steerOut: 7, leanMax: 0.44, rmin: 1.9, alat: 7.5, tyreR: 0.02, leanW: 9, leanZ: 1, spot: 0.5, barMax: 0.6, rearB: 0.66, wb: 1.12, scrub: 0.012, pitchK: 0,
     probes: [[0.6, 0.26], [0.02, 0.3], [-0.62, 0.26]], halfL: 0.92, halfW: 0.36, front: 0.6,
     eye: [0, 1.56, 0.42], pitch: -0.17, fov: 70, cam: { d: 3.5, dv: 0.09, h: 1.22, look: 2.2, min: 0.9, fov: 58 },
     keys: '<b>W</b> pedal <b>S</b> brake, hold to go back <b>A</b><b>D</b> steer <b>Shift</b> sprint <b>Space</b> bell <b>V</b> view <b>drag</b> look <b>M</b> sound',
@@ -23,7 +23,7 @@ export const RIDES = {
   moto: {
     id: 'moto', mass: 330, fall: 4.5, name: 'Motorbike', by: 'by motorbike', top: 'up to 130 km/h', kind: 'cruiser', kindElse: 'motorbike', color: 0x0a0a0c, pose: 'cruiser', suit: 1, helmet: 1,
     gears: [11, 19, 28, 37], shift: 0.18, acc: 6.2, power: 120, drag0: 0.5, drag2: 0.00218, engBrake: 0.8, brake: 10.5, brake2: 0, rev: 1.2, revAcc: 2,
-    steerIn: 3.5, steerOut: 6.5, leanMax: 0.58, rmin: 3.0, alat: 6.4, leanW: 8, leanZ: 1, spot: 0, barMax: 0.14, rearB: 0.75, wb: 1.5, scrub: 0.015, pitchK: 0.0016, pitchW: 8,
+    steerIn: 4.5, steerOut: 7, leanMax: 0.36, rmin: 3.0, alat: 16, tyreR: 0.065, leanW: 8, leanZ: 1, spot: 0, barMax: 0.14, rearB: 0.75, wb: 1.5, scrub: 0.015, pitchK: 0.0016, pitchW: 8,
     probes: [[0.78, 0.32], [0.05, 0.36], [-0.72, 0.32]], halfL: 1.15, halfW: 0.42, front: 0.78,
     eye: [0, 1.46, 0.12], pitch: -0.14, fov: 72, cam: { d: 4.4, dv: 0.03, h: 1.15, look: 2.6, min: 1.3, fov: 58 },
     keys: '<b>W</b> throttle <b>S</b> brake, hold to go back <b>A</b><b>D</b> steer <b>Space</b> horn <b>V</b> view <b>drag</b> look <b>M</b> sound',
@@ -33,7 +33,7 @@ export const RIDES = {
   car: {
     id: 'car', mass: 1450, slipDec: 9, spinMax: 5, name: 'Supercar', by: 'by supercar', top: 'up to 340 km/h', kind: 'supercar', color: 0x040405, pose: 'drive',
     gears: [17, 27, 38, 50, 63, 78, 97], shift: 0.13, acc: 12, power: 430, drag0: 0.7, drag2: 0.000424, engBrake: 1.0, brake: 15, brake2: 0.0012, rev: 6, revAcc: 4.5,
-    steerIn: 2.8, steerOut: 4.5, wb: 2.75, lock: 0.456, alat: 12, aero: 0.0011, alatMax: 20, roll: 0.034, rollW: 9, pitchK: 0.0014, pitchW: 9, rearB: 1.38, scrub: 0.02,
+    steerIn: 3.8, steerOut: 5.5, wb: 2.75, lock: 0.456, alat: 24, aero: 0.003, alatMax: 38, roll: 0.034, rollW: 9, pitchK: 0.0014, pitchW: 9, rearB: 1.38, scrub: 0.02,
     probes: [[1.38, 0.92], [0.46, 0.95], [-0.46, 0.95], [-1.38, 0.92]], halfL: 2.23, halfW: 1.0, front: 1.6,
     eye: [0.36, 1.0, 0.1], pitch: -0.05, fov: 68, cam: { d: 6.0, dv: 0.022, h: 1.05, look: 3.4, min: 2.9, fov: 56 },
     keys: '<b>W</b> throttle <b>S</b> brake, hold to reverse <b>A</b><b>D</b> steer <b>Space</b> horn <b>V</b> view <b>drag</b> look <b>M</b> sound',

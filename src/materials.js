@@ -41,14 +41,14 @@ const ROAD_WEAR = (k) => /* glsl */`
   float seal = (1.0 - smoothstep(0.012, 0.03 + wide, rw_crack(wq * 0.21))) * smoothstep(0.6, 0.7, rw_n(wp * 0.021 + 4.0)) * smoothstep(0.3, 0.5, rw_n(wq * 0.3 + 61.0));
   float crack = (1.0 - smoothstep(0.0, 0.016 + wide * 2.0, rw_crack(wq2 * 0.5))) * smoothstep(0.62, 0.74, rw_n(wp * 0.05 + 11.0)) * smoothstep(0.4, 0.6, rw_n(wq2 * 0.7 + 50.0));
   float gator = (1.0 - smoothstep(0.0, 0.07 + wide * 6.0, rw_crack(wq2 * 4.6))) * smoothstep(0.74, 0.8, rw_n(wp * 0.085 + 23.0));
-  vec2 pc = floor(wp / 11.0), pf = wp - (pc + 0.5) * 11.0; float pa = rw_h(pc + 9.1) * 6.2832, pe = step(rw_h(pc + 5.5), 0.42); vec2 ph = rw_h2(pc + 3.7);
-  vec2 pq = vec2(cos(pa) * pf.x + sin(pa) * pf.y, cos(pa) * pf.y - sin(pa) * pf.x) - (rw_h2(pc + 1.3) - 0.5) * 4.0, pd = abs(pq) - vec2(0.7 + ph.x * 1.7, 0.45 + ph.y * 0.9);
+  vec2 pc = floor(wp / 11.0), pf = wp - (pc + 0.5) * 11.0; float pa = rw_h(pc + 9.1) * 6.2832, pe = step(rw_h(pc + 5.5), 0.2); vec2 ph = rw_h2(pc + 3.7);
+  vec2 pq = vec2(cos(pa) * pf.x + sin(pa) * pf.y, cos(pa) * pf.y - sin(pa) * pf.x) - (rw_h2(pc + 1.3) - 0.5) * 4.0, pd = abs(pq) - vec2(0.5 + ph.x * 1.1, 0.35 + ph.y * 0.6);
   float psd = max(pd.x, pd.y) + (rw_n(wp * 2.2) - 0.5) * 0.035, patchM = (1.0 - smoothstep(0.0, 0.025, psd)) * pe, rim = (1.0 - smoothstep(0.0, 0.04 + wide, abs(psd))) * pe;
   vec2 mc = floor(wp / 27.0), mq = wp - (mc + 0.5) * 27.0 - (rw_h2(mc + 12.3) - 0.5) * 17.0; float mr = length(mq), me = step(rw_h(mc + 2.2), 0.6);
   float cover = (1.0 - smoothstep(0.30, 0.315, mr)) * me, collar = (1.0 - smoothstep(0.45, 0.47, max(abs(mq.x), abs(mq.y)))) * me * (1.0 - cover);
   float oil = smoothstep(0.6, 0.8, rw_f(wp * 0.55 + 40.0)) * smoothstep(0.45, 0.7, rw_n(wp * 0.07 + 2.0)), dust = smoothstep(0.52, 0.8, rw_f(wp * 0.22 + 9.0));
   vec3 c = diffuseColor.rgb; c *= 1.0 - 0.4 * oil * ${k}; c = mix(c, c * 1.2 + 0.014, dust * 0.5 * ${k});
-  c = mix(c, c * vec3(0.6, 0.615, 0.64), patchM * ${k}); c *= 1.0 - 0.5 * rim * fade * ${k}; c *= 1.0 - 0.62 * seal * fade * ${k}; c *= 1.0 - 0.72 * crack * fade * ${k}; c *= 1.0 - 0.5 * gator * fade * ${k};
+  c = mix(c, c * vec3(0.74, 0.75, 0.77), patchM * ${k}); c *= 1.0 - 0.34 * rim * fade * ${k}; c *= 1.0 - 0.62 * seal * fade * ${k}; c *= 1.0 - 0.72 * crack * fade * ${k}; c *= 1.0 - 0.5 * gator * fade * ${k};
   c = mix(c, vec3(0.5, 0.49, 0.46) * (0.7 + 0.6 * rw_n(wp * 9.0)), collar);
   float ringP = smoothstep(0.3, 0.42, abs(fract(mr * 13.0) - 0.5)), spokeP = smoothstep(0.28, 0.42, abs(fract(atan(mq.y, mq.x) * 2.546) - 0.5));
   c = mix(c, vec3(0.105, 0.1, 0.095) * (0.65 + 0.7 * ringP * spokeP + 0.25 * step(mr, 0.05)), cover);

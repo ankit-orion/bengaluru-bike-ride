@@ -44,15 +44,23 @@ export const run = (gen) => { let r; while (!(r = gen.next()).done); return r.va
 
 // geometry accumulator
 export class Geo {
-  constructor(attrs) { this.a = {}; for (const [k, n] of Object.entries(attrs)) this.a[k] = { n, d: [] }; this.idx = []; this.count = 0; }
-  v(vals) { for (const k in this.a) { const src = vals[k], d = this.a[k].d; for (let i = 0; i < src.length; i++) d.push(src[i]); } return this.count++; }
-  tri(a, b, c) { this.idx.push(a, b, c); }
-  quad(a, b, c, d) { this.idx.push(a, b, c, a, c, d); }
+  // The numbers are kept in typed arrays that double when full, not in ordinary lists: a tile is some millions of numbers, and
+  // as lists those were a few hundred megabytes of rubbish for the browser to clear away, which it did in the middle of a ride.
+  // Positions stay 64-bit until build() has taken the mesh's own place off them.
+  constructor(attrs) { this.a = {}; this.cap = 32; for (const [k, n] of Object.entries(attrs)) this.a[k] = { n, d: new Float64Array(n * this.cap) }; this.idx = new Uint32Array(96); this.ni = 0; this.count = 0; }
+  v(vals) { if (this.count === this.cap) { this.cap *= 2; for (const k in this.a) { const A = this.a[k], d = new Float64Array(A.n * this.cap); d.set(A.d); A.d = d; } }
+    const c = this.count; for (const k in this.a) { const A = this.a[k], src = vals[k], d = A.d, n = A.n, o = c * n; for (let i = 0; i < n; i++) d[o + i] = src[i]; } return this.count++; }
+  room(n) { if (this.ni + n > this.idx.length) { const d = new Uint32Array(Math.max(this.idx.length * 2, this.ni + n)); d.set(this.idx); this.idx = d; } }
+  tri(a, b, c) { this.room(3); const x = this.idx, i = this.ni; x[i] = a; x[i + 1] = b; x[i + 2] = c; this.ni = i + 3; }
+  quad(a, b, c, d) { this.room(6); const x = this.idx, i = this.ni; x[i] = a; x[i + 1] = b; x[i + 2] = c; x[i + 3] = a; x[i + 4] = c; x[i + 5] = d; this.ni = i + 6; }
   // ox, oz: where the mesh that gets this shape will stand (its position). The points are stored from there, worked out before they
   // are cut to the 32-bit numbers a graphics card uses: far from the middle of the map those hold a place only to a few millimetres,
   // and a street drawn in whole-map numbers would tremble as the camera moves. Measured from its own square it stays exact.
-  build(ox = 0, oz = 0) { const g = new THREE.BufferGeometry(); for (const k in this.a) { const d = this.a[k].d, arr = new Float32Array(d); if (k === 'position' && (ox || oz)) for (let i = 0; i < d.length; i += 3) { arr[i] = d[i] - ox; arr[i + 2] = d[i + 2] - oz; } g.setAttribute(k, new THREE.BufferAttribute(arr, this.a[k].n)); } g.setIndex(this.count > 65535 ? new THREE.BufferAttribute(new Uint32Array(this.idx), 1) : new THREE.BufferAttribute(new Uint16Array(this.idx), 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; }
-  get empty() { return this.idx.length === 0; }
+  build(ox = 0, oz = 0) { const g = new THREE.BufferGeometry(), c = this.count;
+    for (const k in this.a) { const A = this.a[k], len = c * A.n, d = A.d, arr = new Float32Array(len); arr.set(len === d.length ? d : d.subarray(0, len)); if (k === 'position' && (ox || oz)) for (let i = 0; i < len; i += 3) { arr[i] = d[i] - ox; arr[i + 2] = d[i + 2] - oz; } g.setAttribute(k, new THREE.BufferAttribute(arr, A.n)); }
+    const ix = c > 65535 ? this.idx.slice(0, this.ni) : new Uint16Array(this.ni); if (c <= 65535) ix.set(this.idx.subarray(0, this.ni)); g.setIndex(new THREE.BufferAttribute(ix, 1));
+    g.computeBoundingSphere(); g.computeBoundingBox(); return g; }
+  get empty() { return this.ni === 0; }
 }
 
 // Shapes that every tile shares (a lamp post, a pipe): a tile that is let go leaves them alone and throws away only its own.

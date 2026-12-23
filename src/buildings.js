@@ -48,7 +48,7 @@ export function* buildingSteps(city, roads, wallMat, roofMat) {
   const places = new Grid(24); for (const p of city.places || []) places.add(p, p[0], p[1], p[0], p[1]);
   const bucket = (x, z) => { const k = Math.floor((x - x0) / cell) + ',' + Math.floor((z - z0) / cell); let c = cells.get(k); if (!c) cells.set(k, (c = { wall: new Geo({ position: 3, normal: 3, uv: 2, color: 3, fa: 4, fb: 2 }), roof: new Geo({ position: 3, normal: 3, uv: 2, color: 3 }), k })); return c; };
 
-  for (let bi = 0; bi < city.buildings.length; bi++) { const b = city.buildings[bi]; if ((bi & 1) === 0) yield 'b1';
+  for (let bi = 0; bi < city.buildings.length; bi++) { const b = city.buildings[bi]; yield 'b1';
     const ring = Float32Array.from(b.p, (v) => v / 100); const n = ring.length / 2; if (n < 3) continue;
     const holes = (b.q || []).map((h) => { const f = Float32Array.from(h, (v) => v / 100); let a = 0; for (let i = 0; i < f.length; i += 2) { const j = (i + 2) % f.length; a += f[i] * f[j + 1] - f[j] * f[i + 1]; } if (a > 0) { const rev = new Float32Array(f.length); for (let i = 0; i < f.length; i += 2) { rev[i] = f[f.length - 2 - i]; rev[i + 1] = f[f.length - 1 - i]; } return rev; } return f; });
     let cx = 0, cz = 0, bx0 = 1e9, bz0 = 1e9, bx1 = -1e9, bz1 = -1e9, area = 0;

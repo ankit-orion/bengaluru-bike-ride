@@ -87,7 +87,7 @@ export function makeClutter({ meta, uniforms }) {
     ctx.stamp = (name, x, y, z, ry = 0, s = 1, ta, tb) => { Ps.set(x, y, z); Qt.setFromEuler(Eu.set(0, ry, 0, 'YXZ')); Sc.set(s, s, s); M.compose(Ps, Qt, Sc); S.solid.add(models.get(name), M.elements, ta || undefined, tb || undefined); };
     for (const fn of c.jobs) fn(ctx);
     const add = (geo, mat, cast, order) => { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; if (order) m.renderOrder = order; c.group.add(m); c.meshes.push(m); return m; };
-    c.tris = S.solid.tris + S.decal.tris + S.print.tris + S.wire.tris + ctx.wall.idx.length / 3;
+    c.tris = S.solid.tris + S.decal.tris + S.print.tris + S.wire.tris + ctx.wall.ni / 3;
     if (!S.solid.empty) add(S.solid.build(), mats.solid, true);
     if (!S.print.empty) add(S.print.build(), mats.print, true);
     if (!ctx.wall.empty) add(ctx.wall.build(c.x, c.z), mats.wall, true);

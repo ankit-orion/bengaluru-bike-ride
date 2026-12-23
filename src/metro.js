@@ -53,7 +53,7 @@ export function buildMetro(city) {
       const face = (i0, i1, i2, i3, N) => { const b0 = g.count; for (const i of [i0, i1, i2, i3]) g.v({ position: corners[i], normal: N, uv: [corners[i][0] * 0.3 + corners[i][2] * 0.3, corners[i][1]] }); g.quad(b0, b0 + 1, b0 + 2, b0 + 3); };
       face(0, 4, 5, 1, [-dx, 0, -dz]); face(2, 6, 7, 3, [dx, 0, dz]); face(1, 5, 6, 2, [lx * 0.6, -0.8, lz * 0.6]); face(3, 7, 4, 0, [-lx * 0.6, -0.8, -lz * 0.6]);
     }
-    const pd = g.a.position.d, ox = pd.length ? Math.round(pd[0]) : 0, oz = pd.length ? Math.round(pd[2]) : 0; /* stored from its own first point (see Geo.build in core.js) */
+    const pd = g.a.position.d, ox = g.count ? Math.round(pd[0]) : 0, oz = g.count ? Math.round(pd[2]) : 0; /* stored from its own first point (see Geo.build in core.js) */
     const mesh = new THREE.Mesh(g.build(ox, oz), conc); mesh.position.set(ox, 0, oz); mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); const h = { mesh, piers: mine }; live.add(h); relist(); return h;
   }
   function removeTile(h) { if (!h || !live.delete(h)) return; group.remove(h.mesh); h.mesh.geometry.dispose(); relist(); }

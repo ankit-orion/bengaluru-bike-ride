@@ -39,6 +39,12 @@ node pipeline/placeindex.mjs
 
 makes the search list. The raw map files are not in the repository; the built tiles are.
 
+Flyovers are raised. The map marks which stretches of road are bridges and which level they are on; `pipeline/flyovers.mjs` raises the ones that cross another road or a railway line, gives each a slope up from the ground at both ends, and writes the heights, side walls and pillars to `public/data/flyovers.json`. The game draws the decks from that file, and the rider and the traffic go over them or under them. A bridge that crosses nothing the map shows as a road or a railway, a river bridge for one, stays flat. To make only that file again, without building the tiles:
+
+```bash
+RAW=raw_25km ONLY=flyovers node --max-old-space-size=12000 pipeline/build.mjs
+```
+
 Each named place in a tile carries what the map records for it: what it is, its website, brand, phone, opening hours and address. Places the map does not have are added by hand in `data/extra_places.json`, and what some buildings look like in `data/building_looks.json`.
 
 ## Controls

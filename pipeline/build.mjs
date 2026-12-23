@@ -14,6 +14,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import ClipperLib from 'clipper-lib';
 import { encodeTile, decodeTile, keyCells, encodeOverview, decodeOverview, LAYERS, THINGS } from '../src/tilecodec.js';
+import { flyovers } from './flyovers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RAWNAME = process.env.RAW || 'raw_city';
@@ -151,7 +152,8 @@ for (const e of layer('highways')) {
     w = Math.max(2.6, Math.min(w, 22));
     const surf = t.surface || '';
     const sett = k === 'pedestrian' || /sett|cobble|paving_stones|stone|bricks?$/.test(surf);
-    roads.push({ osm: e.id, k: KIND[k], n: (t.name || '').trim(), kn: (t['name:kn'] || '').trim(), w: +w.toFixed(2), ow: oneway ? 1 : 0, sw: SIDE[k] || 0, sett: sett ? 1 : 0, lanes: lanes > 0 ? Math.min(lanes, 12) : 0, pts });
+    const lay = num(t.layer), br = (t.bridge && t.bridge !== 'no') || lay >= 1 ? Math.max(1, Math.min(3, Math.round(lay) || 1)) : 0; /* a bridge, and the layer it is on: see pipeline/flyovers.mjs */
+    roads.push({ osm: e.id, br, k: KIND[k], n: (t.name || '').trim(), kn: (t['name:kn'] || '').trim(), w: +w.toFixed(2), ow: oneway ? 1 : 0, sw: SIDE[k] || 0, sett: sett ? 1 : 0, lanes: lanes > 0 ? Math.min(lanes, 12) : 0, pts });
   } else if (FOOT.has(k)) {
     let w = num(t.width); if (!(w > 0.8)) w = DEFW[k]; footLines.push({ w: Math.min(w, 5), pts, bb: boxOf(pts) });
   }
@@ -165,6 +167,16 @@ for (const r of roads) { const p = r.pts, n = p.length / 2; for (let i = 0; i < 
   for (const r of roads) { r.j = []; for (let i = 0; i < r.pts.length; i += 2) { const key = nkey(r.pts[i], r.pts[i + 1]); if (widthAt.has(key) && widthAt.get(key) > 0) r.j.push(i / 2, +(widthAt.get(key) / 2 + 2.5).toFixed(1)); } } }
 nodeUse.clear();
 console.log('roads', roads.length, 'named', roads.filter((r) => r.n).length, 'different street names', new Set(roads.filter((r) => r.n).map((r) => r.n)).size, 'footways', footLines.length, 'plazas', plazas.length, lapse());
+
+// ============================ FLYOVERS ============================
+// Bridges that cross a road or a railway line are raised (pipeline/flyovers.mjs). They go into their own small file, keyed by the
+// road's number, which the game reads at the start: the tiles themselves do not change. ONLY=flyovers writes just that file (and
+// its stamp into index.json) and stops, for when nothing else has changed.
+const FLY_STAMP = Date.now().toString(36);
+{ const rails = []; for (const e of layer('rail')) { const t = e.tags || {}; if (e.type !== 'way' || !e.geometry || e.geometry.length < 2) continue; if (!/^(rail|light_rail|tram)$/.test(t.railway || '') || t.tunnel === 'yes' || (t.bridge && t.bridge !== 'no') || num(t.layer) !== 0 && !isNaN(num(t.layer))) continue; const p = flatPts(e.geometry); if (anyIn(p, 60)) rails.push(p); }
+  const fly = flyovers({ roads, rails }); const fj = JSON.stringify({ v: 1, roads: fly.roads }); fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, 'flyovers.json'), fj);
+  console.log('flyovers', JSON.stringify(fly.stats), 'flyovers.json', (fj.length / 1024).toFixed(0) + ' KB (gzipped ' + (zlib.gzipSync(fj).length / 1024).toFixed(0) + ' KB)', lapse());
+  if (process.env.ONLY === 'flyovers') { const f = path.join(OUT, 'index.json'); if (fs.existsSync(f)) { const ix = JSON.parse(fs.readFileSync(f, 'utf8')); if (ix.meta.count && ix.meta.count.roads !== undefined && ix.meta.count.roads !== roads.length) throw new Error('the roads here (' + roads.length + ') are not the ones the tiles were built from (' + ix.meta.count.roads + '): build everything'); ix.meta.fv = FLY_STAMP; fs.writeFileSync(f, JSON.stringify(ix)); console.log('index.json stamped', FLY_STAMP); } process.exit(0); } }
 
 // A real place the map names (a shop, a restaurant, a bank, a mall, an office, a hospital, a park...): the exact tag that says what
 // it is, and the details the map records for it. Every detail is optional; an empty one is simply left out.
@@ -559,7 +571,7 @@ const index = {
     count: { roads: roads.length, namedRoads: roads.filter((r) => r.n).length, streetNames: new Set(roads.filter((r) => r.n).map((r) => r.n)).size, buildings: buildings.length, trees: nTrees, places: places.length, namedPlaces: places.filter((p) => p[3] || p[4]).length, placesWithWebsite: places.filter((p) => p[6] && p[6].web).length, placesWithBrand: places.filter((p) => p[6] && p[6].brand).length, landmarks: landmarks.length } },
   tiles: tileList, suburbs, named, metro, extra,
 };
-index.meta.v = Date.now().toString(36); /* a stamp for this build: the game asks for tiles as name?v=stamp, so a browser may keep them for good and still gets the new ones after a rebuild */
+index.meta.fv = FLY_STAMP; index.meta.v = Date.now().toString(36); /* a stamp for this build: the game asks for tiles as name?v=stamp, so a browser may keep them for good and still gets the new ones after a rebuild */
 const ij = JSON.stringify(index); fs.writeFileSync(path.join(OUT, 'index.json'), ij);
 console.log('index.json', (ij.length / 1024).toFixed(0) + ' KB (gzipped ' + (zlib.gzipSync(ij).length / 1024).toFixed(0) + ' KB)', JSON.stringify(index.meta.count));
 console.log('done in', lapse());

@@ -3035,15 +3035,18 @@ export function createPlateTexture() {
 
 // The materials these parts are meant for, one per entry of VEHICLE_PARTS.
 // `lights.userData.glow.value` is the lamp brightness: about 0.25 by day, 3 at night.
+// The sky is held well down as fill light for the street; paint, glass and chrome take it at their own strength so they still mirror it.
+const shiny = []; let envTex = null;
+export function setVehicleEnvironment(tex) { envTex = tex; for (const m of shiny) { m.envMap = tex; m.needsUpdate = true; } }
 export function createVehicleMaterials({ glow = 0.25, plateTexture = null } = {}) {
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.12 });
-  const trim = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.15 });
+  const paint = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.34, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.95 }); // metallic paint under a hard clear coat: the sky and the street show in it
+  const trim = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.15 });
   // Tinted glass you can see through. The reflection is added on top at full strength
   // (the premultiply step is removed), the cabin behind is dimmed by `opacity`.
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0x06090b, roughness: 0.03, metalness: 0, ior: 1.9, envMapIntensity: 1.5, transparent: true, opacity: 0.62, premultipliedAlpha: true, depthWrite: false });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x06090b, roughness: 0.03, metalness: 0, ior: 1.9, envMapIntensity: 1.3, transparent: true, opacity: 0.62, premultipliedAlpha: true, depthWrite: false });
   glass.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <premultiplied_alpha_fragment>', ''); };
   glass.customProgramCacheKey = () => 'vehicleGlass';
-  const chrome = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 1, envMapIntensity: 1.2 });
+  const chrome = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 1, envMapIntensity: 1.25 });
   const lights = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.1, envMapIntensity: 1.3 });
   lights.userData.glow = { value: glow };
   lights.onBeforeCompile = (sh) => {
@@ -3061,5 +3064,6 @@ export function createVehicleMaterials({ glow = 0.25, plateTexture = null } = {}
       .replace('#include <color_vertex>', 'vColor = vec4( 1.0 );\n\tvColor.rgb *= color;\n\t#ifdef USE_INSTANCING_COLOR\n\tvColor.rgb *= mix( vec3( 1.0 ), instanceColor.rgb, paintMask );\n\t#endif');
   };
   far.customProgramCacheKey = () => 'vehicleFar';
-  return { paint, trim, glass, chrome, lights, interior, plate, far };
+  const set = { paint, trim, glass, chrome, lights, interior, plate, far }; shiny.push(paint, glass, chrome); if (envTex) for (const m of [paint, glass, chrome]) m.envMap = envTex;
+  return set;
 }

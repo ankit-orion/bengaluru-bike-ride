@@ -51,7 +51,7 @@ async function loadSky() {
   const dir = new THREE.Vector3(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)); if (!tex.flipY) dir.y = Math.cos(theta);
   { let r = 0, g = 0, b = 0, n = 0; const yy = Math.floor(h * 0.485); for (let x = 0; x < w; x += 8) { const i = (yy * w + x) * 4; const f = (k) => (half ? THREE.DataUtils.fromHalfFloat(d[i + k]) : d[i + k]); r += Math.min(f(0), 4); g += Math.min(f(1), 4); b += Math.min(f(2), 4); n++; } HAZE.setRGB((r / n) * 0.9, (g / n) * 0.9, (b / n) * 0.9); scene.fog.color.copy(HAZE); window.__ride.haze = HAZE; }
   sunDir.copy(dir).normalize(); if (sunDir.y < 0.25) { sunDir.y = 0.45; sunDir.normalize(); }
-  scene.background = tex; scene.environment = tex; scene.backgroundIntensity = 0.98; scene.environmentIntensity = 0.5; // sky fill kept well under the sun, so shade reads as shade
+  scene.background = tex; scene.environment = tex; scene.backgroundIntensity = 0.98; scene.environmentIntensity = 0.5; import('./vehicles.js').then((m) => m.setVehicleEnvironment(tex)); // sky fill kept well under the sun, so shade reads as shade
   window.__ride.sunDir = sunDir;
 }
 

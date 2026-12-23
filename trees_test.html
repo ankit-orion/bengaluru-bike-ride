@@ -59,9 +59,9 @@ window.__t = {
   })(),
   uniforms, scene, camera, renderer, THREE, sun, sunDir, setShadow, post, get systems() { return systems; }, get grass() { return grass; }, get cityTrees() { return cityTrees; },
   show(name, o = {}) { clear(); shows[name](o); },
-  // the real map: its trees where city.json puts them, the grass ground and the blades
+  // the real map: its trees where the city tile puts them, the grass ground and the blades
   async city() { clear(); plain.visible = false;
-    if (!cityTrees) { const city = await (await fetch('/data/city.json')).json(); window.__t.cityData = city; const { Roads } = await import('/src/roads.js'), { buildGround } = await import('/src/ground.js'), { makeGroundMaterials } = await import('/src/materials.js');
+    if (!cityTrees) { const city = await (await import('/src/testcity.js')).loadTestCity(); window.__t.cityData = city; const { Roads } = await import('/src/roads.js'), { buildGround } = await import('/src/ground.js'), { makeGroundMaterials } = await import('/src/materials.js');
       const roads = new Roads(city), ground = buildGround(city, makeGroundMaterials(), roads); cityGround = new THREE.Group(); for (const c of ground.chunks) cityGround.add(c); scene.add(cityGround);
       cityTrees = await buildTrees(city, uniforms); scene.add(cityTrees.system.root);
       const gm = await import('/src/grass.js').catch((e) => { console.warn('grass not loaded:', e.message); return null; }); if (gm) { grass = await gm.buildGrass({ city, ground, uniforms }); for (const c of grass.chunks) scene.add(c); } }

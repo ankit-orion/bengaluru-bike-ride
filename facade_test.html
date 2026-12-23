@@ -66,7 +66,7 @@ ft.find = (kind, x, z, r = 250, minL = 8) => { const out = [], roads = ft.world.
 ft.time = (n = 30) => { const gl = renderer.getContext(), px = new Uint8Array(4); ft.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t0 = performance.now(); for (let i = 0; i < n; i++) { ft.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return (performance.now() - t0) / n; };
 
 async function boot() {
-  const city = await (await fetch('/data/city.json')).json(); await loadSky();
+  const city = await (await import('/src/testcity.js')).loadTestCity(); await loadSky();
   const roads = new Roads(city); const gm = makeGroundMaterials();
   { const ml = city.metro.lines; roads.metroNear = (x, z) => { for (const l of ml) for (let i = 0; i + 3 < l.length; i += 2) { const ax = l[i], az = l[i + 1], dx = l[i + 2] - ax, dz = l[i + 3] - az; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < 38) return true; } return false; }; }
   const ground = buildGround(city, gm, roads); for (const c of ground.chunks) scene.add(c);

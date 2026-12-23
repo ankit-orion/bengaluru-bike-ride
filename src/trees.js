@@ -56,7 +56,7 @@ function treeMaterial(t, uniforms) {
       .replace('#include <common>', '#include <common>\nuniform sampler2D uAlpha, uBark, uBarkN, uTwig; varying float vKind; varying float vAO; varying vec3 vTint; varying float vFade;\n' + NOISE)
       .replace('#include <map_fragment>', /* glsl */`
         { vec3 lc = texture2D( map, vMapUv ).rgb; float la = texture2D( uAlpha, vMapUv ).g; vec3 bc = texture2D( uBark, vMapUv ).rgb, tc = texture2D( uTwig, vMapUv ).rgb;
-          if ( vKind < 0.5 ) { diffuseColor.rgb *= lc * vTint; diffuseColor.a = la; }
+          if ( vKind < 0.5 ) { vec3 l2 = lc * vTint; float lg = dot( l2, vec3( 0.3, 0.6, 0.1 ) ); diffuseColor.rgb *= max( mix( vec3( lg ), l2, 1.4 ), 0.0 ) * 0.7; diffuseColor.a = la; }
           else { diffuseColor.rgb *= ( vKind < 1.5 ? bc : tc ) * ( 0.6 + 0.4 * dot( vTint, vec3( 0.3333 ) ) ); diffuseColor.a = 1.0; } }`)
       .replace('#include <alphatest_fragment>', /* glsl */`
         { float a = 1.0;
@@ -69,7 +69,7 @@ function treeMaterial(t, uniforms) {
       .replace('#include <normal_fragment_maps>', /* glsl */`
         { vec3 ln = texture2D( normalMap, vNormalMapUv ).xyz, bn = texture2D( uBarkN, vNormalMapUv ).xyz;
           vec3 mapN = ( vKind < 0.5 ? ln : ( vKind < 1.5 ? bn : vec3( 0.5, 0.5, 1.0 ) ) ) * 2.0 - 1.0; mapN.xy *= vKind < 0.5 ? 0.85 : 1.3; normal = normalize( tbn * mapN ); }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = vKind < 0.5 ? 0.6 : 0.93;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = vKind < 0.5 ? 0.86 : 0.93;')
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + through('vKind < 0.5'))
       // how much sky each part of the crown sees, worked out from the scan: dark inside and underneath, bright on top
       .replace('#include <aomap_fragment>', '{ float ao = vAO; reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao * ao; reflectedLight.directDiffuse *= mix( 1.0, ao, 0.8 ); reflectedLight.directSpecular *= ao; }');
@@ -136,12 +136,12 @@ function impostorMaterial(species, impC, impA, impN) {
     #endif`;
   const FPARS = 'uniform sampler2D uImpC, uImpA, uImpN; varying vec2 vIuv; varying vec2 vCS; varying float vFade; varying float vCard;\n' + NOISE;
   const ALPHA = /* glsl */`{ float a = texture2D( uImpA, vIuv ).g; a = clamp( ( a - 0.42 ) / max( fwidth( a ), 0.0001 ) + 0.5, 0.0, 1.0 ) * vCard; if ( a <= 0.01 ) discard; diffuseColor.a = a; } ${FADE}`;
-  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: true, roughness: 0.7, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: true, roughness: 0.88, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VPARS).replace('#include <begin_vertex>', VBODY);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FPARS)
-      .replace('#include <map_fragment>', 'diffuseColor.rgb *= texture2D( uImpC, vIuv ).rgb;')
+      .replace('#include <map_fragment>', '{ vec3 l2 = texture2D( uImpC, vIuv ).rgb; float lg = dot( l2, vec3( 0.3, 0.6, 0.1 ) ); diffuseColor.rgb *= max( mix( vec3( lg ), l2, 1.4 ), 0.0 ) * 0.7; }')
       .replace('#include <alphatest_fragment>', ALPHA)
       .replace('#include <normal_fragment_maps>', '{ vec3 n = texture2D( uImpN, vIuv ).xyz * 2.0 - 1.0; vec3 nW = vec3( vCS.x * n.x - vCS.y * n.z, n.y, vCS.y * n.x + vCS.x * n.z ); normal = normalize( ( viewMatrix * vec4( nW, 0.0 ) ).xyz ); }')
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + through('true'));

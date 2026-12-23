@@ -63,6 +63,18 @@ export async function loadRider(base = '/rider/') {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(arr('position'), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(arr('normal'), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(arr('uv'), 2));
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(arr('skinIndex')), 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(arr('skinWeight'), 4)); geo.setIndex(new THREE.BufferAttribute(arr('index'), 1)); meta.groups.forEach(([s, c], i) => geo.addGroup(s, c, i));
   const mats = [new THREE.MeshStandardMaterial({ map: tex('body.jpg', true), normalMap: tex('body_n.jpg'), roughness: 0.62 }), new THREE.MeshStandardMaterial({ map: tex('head.jpg', true), normalMap: tex('head_n.jpg'), roughness: 0.66 })];
+  // riding gloves: the skin of the hands and fingers is drawn as dark knitted cloth with a padded palm, told apart by which bones move it
+  { const handBone = meta.skin.map((i) => /Hand|Finger/.test(meta.nodes[i].name)), gi = arr('skinIndex'), gw = arr('skinWeight'), n = gi.length / 4, gl = new Float32Array(n);
+    for (let v = 0; v < n; v++) { let w = 0; for (let k = 0; k < 4; k++) if (handBone[gi[v * 4 + k]]) w += gw[v * 4 + k]; gl[v] = w; } geo.setAttribute('aGlove', new THREE.BufferAttribute(gl, 1));
+    mats[0].onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlove; varying float vGlove;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlove = aGlove;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlove; float gloveM = 0.0;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          { gloveM = smoothstep(0.42, 0.58, vGlove); float cuff = smoothstep(0.42, 0.58, vGlove) * (1.0 - smoothstep(0.62, 0.74, vGlove));
+            float knit = 0.82 + 0.18 * sin(vMapUv.x * 1900.0) * sin(vMapUv.y * 1900.0); vec3 cloth = vec3(0.045, 0.047, 0.052) * knit; cloth = mix(cloth, vec3(0.2, 0.16, 0.03), cuff * 0.9);
+            diffuseColor.rgb = mix(diffuseColor.rgb, cloth, gloveM); }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.93, gloveM);');
+    }; mats[0].customProgramCacheKey = () => 'rider-gloves'; }
   const mesh = new THREE.SkinnedMesh(geo, mats); mesh.bind(skeleton, new THREE.Matrix4()); mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
   // helmet and shoes: made in the bind pose, then hung on their bones
   const byName = new Map(nodes.map((b) => [b.name, b])), hang = (obj, bone) => { obj.matrixAutoUpdate = false; obj.matrix.copy(bone.matrixWorld).invert(); bone.add(obj); };
@@ -76,7 +88,7 @@ export async function loadRider(base = '/rider/') {
   // these arms follow only their own bones: what the trunk held of the under-arm skin is handed to the upper arm, so nothing is left behind when the arm is re-posed
   const li = new Uint16Array(geo.attributes.skinIndex.array), skinNames = meta.skin.map((i) => meta.nodes[i].name), uaL = skinNames.indexOf('Bip01_L_UpperArm'), uaR = skinNames.indexOf('Bip01_R_UpperArm');
   for (let v = 0; v < li.length / 4; v++) if (downArm(v) > 0.1 && wOf(v, armBone) > 0.4 && bp[v * 3 + 1] > 0.95) for (let k = 0; k < 4; k++) if (!armBone[li[v * 4 + k]]) li[v * 4 + k] = bp[v * 3] > 0 ? uaL : uaR;
-  const lgeo = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'skinWeight']) lgeo.setAttribute(k, geo.attributes[k]); lgeo.setAttribute('skinIndex', new THREE.BufferAttribute(li, 4)); lgeo.setIndex(sub);
+  const lgeo = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'skinWeight', 'aGlove']) lgeo.setAttribute(k, geo.attributes[k]); lgeo.setAttribute('skinIndex', new THREE.BufferAttribute(li, 4)); lgeo.setIndex(sub);
   const limbs = new THREE.SkinnedMesh(lgeo, mats[0]); limbs.bind(skeleton, new THREE.Matrix4()); limbs.frustumCulled = false; limbs.receiveShadow = true; limbs.visible = false;
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); // still throws the whole rider's shadow
   const extras = new THREE.Group(); extras.visible = false; const kitK = new THREE.MeshStandardMaterial({ color: 0x1b1817, roughness: 0.7 }), skinM = new THREE.MeshStandardMaterial({ color: 0xb98263, roughness: 0.66 });

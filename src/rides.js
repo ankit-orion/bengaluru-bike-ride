@@ -15,7 +15,7 @@ export const RIDES = {
     vmax: 7.3, sprint: 10.6, acc: 2.3, accSprint: 2.9, fade: 0.55, drag0: 0.16, drag2: 0.011, brake: 6.5, rev: 1.7, revAcc: 2.4,
     steerIn: 4.5, steerOut: 7, leanMax: 0.44, rmin: 1.9, alat: 7.5, tyreR: 0.02, leanW: 9, leanZ: 1, spot: 0.5, barMax: 0.6, rearB: 0.66, wb: 1.12, scrub: 0.012, pitchK: 0,
     probes: [[0.6, 0.26], [0.02, 0.3], [-0.62, 0.26]], halfL: 0.92, halfW: 0.36, front: 0.6,
-    eye: [0, 1.56, 0.42], pitch: -0.17, fov: 70, cam: { d: 3.5, dv: 0.09, h: 1.22, look: 2.2, min: 0.9, fov: 58 },
+    eye: [0, 1.56, 0.42], pitch: -0.25, fov: 70, cam: { d: 3.5, dv: 0.09, h: 1.22, look: 2.2, min: 0.9, fov: 58 },
     keys: '<b>W</b> pedal <b>S</b> brake, hold to go back <b>A</b><b>D</b> steer <b>Shift</b> sprint <b>Space</b> bell <b>V</b> view <b>drag</b> look <b>M</b> sound',
   },
   // Motors: gears (the speed at the top of each gear, m/s), shift (seconds without drive at a change up), acc (the most the tyres can push, m/s2),

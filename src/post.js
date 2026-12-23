@@ -50,7 +50,7 @@ export function makePost(renderer, scene, camera) {
   const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType) });
   const aoRT = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const aoMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: AO_FRAG, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tDepth: { value: rt.depthTexture }, uInvProj: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() }, uProj: { value: new THREE.Vector2() }, uRadius: { value: 0.9 }, uIntensity: { value: 1.45 } } });
-  const outMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: OUT_FRAG, depthTest: false, depthWrite: false, uniforms: { tColor: { value: rt.texture }, tAO: { value: aoRT.texture }, uPx: { value: new THREE.Vector2() }, uOn: { value: 1 }, uGrade: { value: new THREE.Vector3(1.1, 0.42, 0.18) } } });
+  const outMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: OUT_FRAG, depthTest: false, depthWrite: false, uniforms: { tColor: { value: rt.texture }, tAO: { value: aoRT.texture }, uPx: { value: new THREE.Vector2() }, uOn: { value: 1 }, uGrade: { value: new THREE.Vector3(1.04, 0.42, 0.18) } } });
   // temporal smoothing, used only in the slow aerial opening: steadies sub-pixel shimmer on distant windows and roofs
   const mkAcc = () => new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false });
   let accA = mkAcc(), accB = mkAcc(), hasHist = false;

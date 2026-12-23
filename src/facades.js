@@ -47,7 +47,7 @@ export function makeFacadeTextures(res = 1024, aniso = 8) {
     if (o.transom) box(x, y + h * 0.28, w, ft * 0.8, fr, 0.5, 0.3, 0, -0.07);
     shade(x + ft, y + ft, w - 2 * ft, 0.1, 0.4); shade(x + ft, y + ft, 0.05, h - 2 * ft, 0.25); // shadow of the head and one jamb
     if (o.grill) grille(x + ft, y + ft, w - 2 * ft, h - 2 * ft);
-    if (o.sill !== false) { box(x - 0.12, y + h, w + 0.24, 0.08, '#dedcd6', 0.85, 0, 0.5, 0.06); fadeDown(x - 0.1, y + h + 0.08, w + 0.2, 0.16, 0.28); streak(x + 0.05, y + h + 0.1, w - 0.1, 1.0, 0.13); }
+    if (o.sill !== false) { feat({ t: 'sill', x: x - 0.12, y: y + h, w: w + 0.24 }); if (w >= 1) feat({ t: 'jamb', x, y, w, h }); box(x - 0.12, y + h, w + 0.24, 0.08, '#dedcd6', 0.85, 0, 0.5, 0.06); fadeDown(x - 0.1, y + h + 0.08, w + 0.2, 0.16, 0.28); streak(x + 0.05, y + h + 0.1, w - 0.1, 1.0, 0.13); }
   };
   const acUnit = (x, y) => { fadeDown(x + 0.1, y + 0.5, 0.6, 0.8, 0.08, '50,42,30'); feat({ t: 'ac', x, y, w: 0.82, h: 0.56 }); };
   const pipe = (x, colr = '#8d8780') => { shade(x + 0.04, 0, 0.08, FLOOR, 0.25); box(x, 0, 0.1, FLOOR, colr, 0.6, 0, 0); light(x + 0.02, 0, 0.025, FLOOR, 0.3); shade(x + 0.07, 0, 0.03, FLOOR, 0.25); const g = z.createLinearGradient(x - 0.01, 0, x + 0.11, 0); g.addColorStop(0, Z(0)); g.addColorStop(0.5, Z(0.09)); g.addColorStop(1, Z(0)); z.fillStyle = g; z.fillRect(x - 0.01, 0, 0.12, FLOOR); box(x - 0.03, 1.5, 0.16, 0.05, '#55504a', 0.6, 0.3, 0, 0.1); };
@@ -115,7 +115,7 @@ export function makeFacadeTextures(res = 1024, aniso = 8) {
     [STYLE.PANEL]() { flat('#dfe0e0', 0.38, 0.3, 0.75);
       eachBay((bx, by, i) => { c.fillStyle = 'rgba(0,0,0,0.3)'; z.fillStyle = Z(-0.03); for (const cx of [c, z]) { for (const x of [0, 1.6]) cx.fillRect(x, 0, 0.025, FLOOR); for (const y of [0, 0.8, 2.45]) cx.fillRect(0, y, BAY, 0.025); } box(0.5, 0.9, 2.2, 1.5, '#2b2f33', 0.4, 0.6, 0, -0.06); glass(0.56, 0.96, 1.02, 1.38, i, -0.08); glass(1.62, 0.96, 1.02, 1.38, i + 1, -0.08); shade(0.56, 0.96, 2.08, 0.08, 0.35); const g = c.createLinearGradient(0, 0, BAY, FLOOR); g.addColorStop(0, 'rgba(255,255,255,0.06)'); g.addColorStop(1, 'rgba(0,0,0,0.06)'); c.fillStyle = g; c.fillRect(0, 0, BAY, FLOOR); streak(0.5, 2.42, 2.2, 0.6, 0.07, 4); }); },
     [STYLE.HOUSE]() { plaster(); eachBay((bx, by, i) => { slabLine(0.12);
-        if (i === 2) { box(1.0, 0.9, 1.2, 2.35, '#efede8', 0.85, 0, 0.5, 0.04); box(1.1, 1.0, 1.0, 2.25, '#6b4a30', 0.55, 0, 0, -0.07); shade(1.1, 1.0, 1.0, 0.1, 0.35); c.lineWidth = 0.02; c.strokeStyle = 'rgba(0,0,0,0.3)'; for (const [px, py] of [[1.2, 1.15], [1.65, 1.15], [1.2, 2.2], [1.65, 2.2]]) c.strokeRect(px, py, 0.36, 0.9); box(1.98, 2.15, 0.06, 0.14, '#c9b46a', 0.3, 0.9, 0); box(0.8, 3.1, 1.6, 0.15, '#9a968e', 0.9, 0, 0, 0.1); windowAt(2.45, 1.1, 0.5, 0.9, { panes: 1, grill: true, sill: false }); }
+        if (i === 2) { feat({ t: 'door', x: 1.0, y: 0.9, w: 1.2, h: 2.35 }); box(1.0, 0.9, 1.2, 2.35, '#efede8', 0.85, 0, 0.5, 0.04); box(1.1, 1.0, 1.0, 2.25, '#6b4a30', 0.55, 0, 0, -0.07); shade(1.1, 1.0, 1.0, 0.1, 0.35); c.lineWidth = 0.02; c.strokeStyle = 'rgba(0,0,0,0.3)'; for (const [px, py] of [[1.2, 1.15], [1.65, 1.15], [1.2, 2.2], [1.65, 2.2]]) c.strokeRect(px, py, 0.36, 0.9); box(1.98, 2.15, 0.06, 0.14, '#c9b46a', 0.3, 0.9, 0); box(0.8, 3.1, 1.6, 0.15, '#9a968e', 0.9, 0, 0, 0.1); windowAt(2.45, 1.1, 0.5, 0.9, { panes: 1, grill: true, sill: false }); }
         else if (i === 3) { windowAt(0.5, 1.0, 1.4, 1.25, { chajja: true, panes: 2, grill: true, seed: i, frame: FRAMES[4] }); box(2.35, 1.6, 0.45, 0.6, '#8a8f93', 0.5, 0.5, 0, 0.08); shade(2.35, 2.2, 0.45, 0.04, 0.3); pipe(3.0); }
         else if (i === 0) { windowAt(0.9, 1.0, 1.4, 1.25, { chajja: true, panes: 2, grill: true, seed: i, band: true }); }
         else { windowAt(0.7, 1.0, 1.8, 1.25, { chajja: true, panes: 3, grill: true, seed: i, frame: FRAMES[5] }); acUnit(0.05, 0.3); }
@@ -176,14 +176,14 @@ export function makeFacadeMaterial(tex) {
       .replace('#include <common>', `#include <common>
         precision highp sampler2DArray; uniform sampler2DArray uFacade; uniform sampler2DArray uFacadeData; uniform sampler2DArray uRooms; uniform sampler2D uNoise; uniform sampler2D uDetailN;
         varying vec4 vFa; varying vec2 vFb; varying vec3 vWPos; varying vec3 vWN;
-        vec4 gFD; vec2 gFN; float gGlass; float gSpec; vec3 gRoom; float gPlaster;
+        vec4 gFD; vec2 gFN; float gGlass; float gSpec; vec3 gRoom; float gPlaster; float gRev = 0.0;
         float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
       .replace('#include <map_fragment>', `
         { float L = floor(vFa.x + 0.5), seed = vFa.w; vec2 uv = vUv;
           float pier = step(uv.x, vFa.y) + step(vFa.z, uv.x); if (pier > 0.5) L = ${STYLE.PLAIN}.0;
           vec3 fuv = vec3(uv * 0.5, L); vec4 fc = texture(uFacade, fuv); gFD = texture(uFacadeData, fuv); gFN = vec2(fc.a, gFD.a) * 2.0 - 1.0;
           // paint and trim
-          vec3 paint = vColor.rgb; float ts = fract(seed * 7.31); if (L == ${STYLE.BLANK}.0) paint = mix(paint, vec3(0.40, 0.39, 0.37), step(0.4, fract(seed * 23.0)) * 0.82); // side walls are often left as bare cement
+          vec3 paint = vColor.rgb; float ts = fract(seed * 7.31); if (L == ${STYLE.BLANK}.0) paint = mix(paint, vec3(0.47, 0.46, 0.43), step(0.62, fract(seed * 23.0)) * 0.8); // side walls are often left as bare cement
           vec3 trim = ts < 0.5 ? mix(paint, vec3(0.86, 0.84, 0.78), 0.8) : ts < 0.8 ? paint * 0.7 : ts < 0.9 ? vec3(0.30, 0.07, 0.05) : vec3(0.78, 0.76, 0.70);
           float wP = clamp(gFD.b * 2.0 - 1.0, 0.0, 1.0), wT = 1.0 - abs(gFD.b * 2.0 - 1.0); gPlaster = wP + wT;
           vec3 base = fc.rgb * (paint * wP + trim * wT + vec3(1.0 - wP - wT));
@@ -194,7 +194,7 @@ export function makeFacadeMaterial(tex) {
           float damp = smoothstep(1.7, 0.2, vWPos.y) * smoothstep(0.5, 1.0, n1.b + n2.r * 0.6) * 0.5;
           float blot = (n1.r - 0.45) * 0.3 + (n2.b - 0.45) * 0.10;
           base *= mix(1.0, 1.0 - blot, gPlaster);
-          base = mix(base, base * vec3(0.50, 0.48, 0.43), gPlaster * clamp(runs * 0.75 + damp, 0.0, 0.85));
+          base = mix(base, base * vec3(0.56, 0.54, 0.49), gPlaster * clamp(runs * 0.5 + damp * 0.8, 0.0, 0.7));
           // glass: look into a room behind it
           gGlass = smoothstep(0.86, 0.97, gFD.g); gSpec = 0.0; gRoom = vec3(0.0);
           if (gGlass > 0.003) {
@@ -233,10 +233,15 @@ export function makeFacadeMaterial(tex) {
             float dirt = 0.02 + 0.05 * n1.b + 0.03 * n2.g; gSpec = mix(L == 3.0 ? 0.22 : (shop ? 0.11 : 0.14), 0.0, open); ic *= mix(vec3(0.88, 0.93, 0.9), vec3(1.0), open);
             base = mix(base, mix(vec3(dirt), vec3(0.0), open), gGlass);
             gRoom *= mix(1.0 - dirt * 2.0, 1.0, open) * (1.0 - 0.75 * pow(1.0 - rd.z, 4.0) * (1.0 - open));
+            // The wall has thickness and the glass sits back in it. Follow the line of sight that far into the opening: if it has left the
+            // pane by then, what is seen is the side of the opening (the reveal), its underside dark, its sill catching the light.
+            if (!shop && !park && L != 3.0) { vec2 off = vec2(rd.x / (rd.z * 3.2), rd.y / (rd.z * fh)) * 0.17;
+              float gx = smoothstep(0.86, 0.97, texture(uFacadeData, vec3((uv + vec2(off.x, 0.0)) * 0.5, L)).g), gy = smoothstep(0.86, 0.97, texture(uFacadeData, vec3((uv + vec2(0.0, off.y)) * 0.5, L)).g);
+              if (min(gx, gy) < 0.5) { gRev = gGlass; vec3 rc = trim * (gy < 0.5 ? (rd.y > 0.0 ? 0.4 : 0.95) : 0.6); base = mix(base, rc, gGlass); gRoom = vec3(0.0); gSpec = 0.0; gGlass = 0.0; } }
           }
           diffuseColor.rgb = base; }`)
       .replace('#include <color_fragment>', '')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(gFD.r, 0.05, gGlass);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(gFD.r, 0.05, gGlass), 0.9, gRev);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gFD.g * (1.0 - gGlass) * step(gFD.g, 0.9);')
       .replace('#include <normal_fragment_maps>', `
         { vec3 Nw2 = normalize(vWN); vec3 Tv = normalize((viewMatrix * vec4(Nw2.z, 0.0, -Nw2.x, 0.0)).xyz), Bv = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
@@ -247,6 +252,6 @@ export function makeFacadeMaterial(tex) {
         material.specularColor = mix(material.specularColor, vec3(gSpec), gGlass); material.specularColorBlended = mix(material.specularColorBlended, vec3(gSpec), gGlass);`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gRoom * gGlass + diffuseColor.rgb * (1.0 - metalnessFactor) * (1.0 - gGlass) * vec3(0.190, 0.170, 0.135) * (0.5 + 0.5 * exp(-max(vWPos.y, 0.0) * 0.07)); // the second term stands in for light bounced off the street');
   };
-  m.customProgramCacheKey = () => 'facade3';
+  m.customProgramCacheKey = () => 'facade4';
   return m;
 }

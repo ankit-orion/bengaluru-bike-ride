@@ -6,7 +6,7 @@ import { Parts, TILE, TRADE_ROOM } from './facade_extras.js';
 const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
 // wall paints seen around the Cantonment: whites and creams first, then the ochres, greens, pinks, blues and terracottas
 const PAINT = ['#f3f0e7', '#f3f0e7', '#f4f4f0', '#efe6cf', '#efe6cf', '#f2e2b4', '#f0d9a0', '#e9c86a', '#e3b04a', '#dde8cc', '#bfd9b4', '#9cc5a8', '#f1cfd0', '#e8a9a4', '#cde2ee', '#a4c8e4', '#7fb0d6', '#d98a62', '#c96f4d', '#e6d9c4', '#cbb89a', '#b7aea0', '#e7d3ea', '#f0d2b0', '#e2c1a0', '#d9d2c4'].map(lin);
-const OFFICE = ['#e9e7e1', '#d9d8d4', '#c9cacb', '#b9bcbf', '#e4ddd0', '#cfc6b6', '#a9b4bd', '#dcd3c2', '#f0eee8', '#c7b299', '#8f9aa3'].map(lin);
+const OFFICE = ['#ebe8e1', '#dedcd6', '#d3d4d2', '#c9cccd', '#e6dfd1', '#d6ccba', '#b7c3cc', '#dfd6c4', '#f1efe9', '#cdb89d', '#a3afb8'].map(lin);
 const ROOF = ['#9a968e', '#8d8a84', '#a7a29a', '#b3aea4', '#7f7c77', '#c4bfb4', '#d9d6ce', '#a48a78', '#b39a86', '#8a8f93', '#bdb4a0', '#74706a', '#9d5f47'].map(lin);
 const AWNING = ['#b3261e', '#1f6f4a', '#1f4f9a', '#e0a21c', '#7a1f2b', '#e06a1c', '#2a2a2a', '#0f7f8a', '#6a3a8a', '#c9302c'].map(lin);
 const STONEC = [lin('#8f8c86'), lin('#a8a39a'), lin('#77746f'), lin('#b5ad9e'), lin('#9a958c')];
@@ -96,6 +96,12 @@ export function* buildingSteps(city, roads, wallMat, roofMat) {
     const bayParts = (layer, variant, bxw, bzw, ux, uz, nx, nz, s0, bw, yFloor, fh) => {
       for (const f of FEATURES[layer][variant]) { const sc = bw / BAY, s = s0 + (f.x + f.w / 2) * sc, px = bxw + ux * s, pz = bzw + uz * s, w = f.w * sc, y = yFloor + fh - (f.y / FLOOR) * fh;
         if (f.t === 'chajja') parts.box(px + nx * 0.25, y - 0.05, pz + nz * 0.25, w, 0.1, 0.52, nx, nz, TILE.STAIN, trim);
+        else if (f.t === 'sill') parts.box(px + nx * 0.075, y - 0.045, pz + nz * 0.075, w, 0.09, 0.17, nx, nz, TILE.STAIN, trim, 0, false); // a stone sill that stands out from the wall and throws its own shadow
+        else if (f.t === 'jamb') { const hh = (f.h / FLOOR) * fh, t = 0.1 * sc; for (const e of [-1, 1]) parts.box(px + ux * e * (w / 2 + t / 2) + nx * 0.04, y - hh / 2, pz + uz * e * (w / 2 + t / 2) + nz * 0.04, t, hh + 0.02, 0.08, nx, nz, TILE.PLAIN, trim, 0, false); } // the plaster band down each side of a window: with the sunshade above and the sill below, the window sits in a frame of real depth
+        else if (f.t === 'door' && yFloor < 0.6) { const yT = y, stone = STONEC[Math.floor(h2 * 4.99)]; // a house door: a canopy slab over it and two steps up to it
+          parts.box(px + nx * 0.36, yT + 0.06, pz + nz * 0.36, w + 0.5, 0.09, 0.74, nx, nz, TILE.STAIN, trim);
+          for (const e of [-1, 1]) parts.box(px + ux * e * (w / 2 + 0.05) + nx * 0.05, yT - (f.h / FLOOR) * fh / 2, pz + uz * e * (w / 2 + 0.05) + nz * 0.05, 0.12, (f.h / FLOOR) * fh, 0.1, nx, nz, TILE.PLAIN, trim, 0, false);
+          parts.box(px + nx * 0.34, yFloor + 0.085, pz + nz * 0.34, w + 0.7, 0.17, 0.7, nx, nz, TILE.STONE, stone); parts.box(px + nx * 0.18, yFloor + 0.255, pz + nz * 0.18, w + 0.3, 0.17, 0.38, nx, nz, TILE.STONE, stone, 0, false); }
         else if (f.t === 'ac') { if (hash(bi * 37 + Math.round(s * 7) * 131 + Math.round(yFloor * 3) * 17) < 0.5) parts.box(px + nx * 0.16, y - 0.28 * (fh / FLOOR), pz + nz * 0.16, w, 0.56 * (fh / FLOOR), 0.3, nx, nz, TILE.AC, [0.8, 0.8, 0.77]); }
         else if (f.t === 'balcony' && yFloor > 2) { const d = 1.0, lip = balcSolid ? 0.07 : 0.03; parts.box(px + nx * (d + lip) / 2, yFloor - 0.07, pz + nz * (d + lip) / 2, w + lip * 2, 0.14, d + lip, nx, nz, TILE.STAIN, trim); // the slab, a little wider than what stands on it
           const rt = balcSolid ? TILE.PLAIN : TILE.RAIL, rc = balcSolid ? tint : [0.12, 0.12, 0.13], rh = balcSolid ? 0.92 : 1.02, th = balcSolid ? 0.1 : 0.05;
@@ -149,6 +155,10 @@ export function* buildingSteps(city, roads, wallMat, roofMat) {
       if (top - y1 > 0.3) { fl = Math.max(1, Math.round((top - y1) / FLOOR)); quad(ax, az, bx, bz, y1, top, up, u0, u1, vo, vo + fl, nx, nz, uLo, uHi);
         if (solid && up !== STYLE.BLANK) { const fh = (top - y1) / fl; for (let f = 0; f < fl && f < 12; f++) for (let q = 0; q < fit.nb; q++) bayParts(up, ((uo + q) & 1) + (((vo + f) & 1) ? 0 : 2), bx, bz, ux, uz, nx, nz, fit.pm + q * fit.bw, fit.bw, y1 + f * fh, fh); } }
       if (parapet > 0) quad(ax, az, bx, bz, top, top + parapet, STYLE.PARAPET, u0, u1, 1 - parapet / FLOOR, 1, nx, nz);
+      if (solid && !glassy && (up === STYLE.PLASTER || up === STYLE.APART || up === STYLE.HOUSE || up === STYLE.SCHOOL || up === STYLE.BLANK && front)) { // what gives a plastered front its depth: a cornice under the roofline, a band at each floor, a stone plinth at the foot
+        if (h3 < 0.7 && top > 3.2) { parts.box(mx + nx * 0.1, top - 0.1, mz + nz * 0.1, L + 0.2, 0.2, 0.22, nx, nz, TILE.STAIN, trim); parts.box(mx + nx * 0.05, top - 0.25, mz + nz * 0.05, L + 0.1, 0.1, 0.12, nx, nz, TILE.PLAIN, trim, 0, false); }
+        if (h4 > 0.35 && fl > 0) { const fh = (top - y1) / fl; for (let f = 0; f < fl && f < 12; f++) parts.box(mx + nx * 0.035, y1 + f * fh, mz + nz * 0.035, L + 0.07, 0.09, 0.07, nx, nz, TILE.PLAIN, trim, 0, false); }
+        if (!shopFront && gr !== STYLE.STILT && m < 0.3) parts.box(mx + nx * 0.035, 0.17, mz + nz * 0.035, L + 0.07, 0.34, 0.07, nx, nz, TILE.STONE, STONEC[Math.floor(h1 * 4.99)], 0, false); }
       if (solid) { // a coping along the top, and on some walls a rainwater pipe
         if (parapet > 0.5 && up !== STYLE.CURTAIN) parts.box(mx + nx * 0.02, yTop + 0.035, mz + nz * 0.02, L + 0.1, 0.07, 0.26, nx, nz, TILE.STAIN, trim, 0, false);
         if (k === 5 || up === STYLE.HERITAGE || up === STYLE.STONE) parts.box(mx + nx * 0.12, top - 0.14, mz + nz * 0.12, L + 0.24, 0.28, 0.3, nx, nz, TILE.STAIN, trim);

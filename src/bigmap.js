@@ -4,6 +4,7 @@
 // OpenStreetMap data. It is fetched the first time the map is opened. Buildings and footways are drawn where the tiles are there.
 // World frame: x east, z south, metres; a point is at [W/2 + (x - cx) * k, H/2 + (z - cz) * k] on screen, k in pixels a metre.
 import { Grid } from './core.js';
+import { raisedRuns } from './flyover.js';
 import { decodeOverview, gunzip } from './tilecodec.js';
 
 const FILL = { earth: '#2b2a25', grass: '#21402c', pitch: '#2a5136', water: '#1d4a66', sett: '#3d3930' };
@@ -65,6 +66,8 @@ export function makeBigMap({ roads, city, bike, tiles = null, areaAt = null, onJ
     g.lineCap = 'round'; g.lineJoin = 'round';
     for (const c of [5, 4, 6, 3, 2, 1, 0]) { const S = CLASS[c]; if (k < S.from) continue; g.strokeStyle = S.c; g.lineWidth = Math.max(S.px, S.m * k); g.beginPath(); /* footways are not in the overview: they are drawn from the streets that are there */ const list = c === 5 || !ov ? roads.list : byClass[c];
       for (const r of list) { if (r.k !== c) continue; if (!r.bb) r.bb = boxOf(r.p); if (!seen(r.bb)) continue; const p = r.p; g.moveTo(sx(p[0]), sz(p[1])); for (let i = 2; i < p.length; i += 2) g.lineTo(sx(p[i]), sz(p[i + 1])); } g.stroke(); }
+    // flyovers: a dark edge on both sides and the road again over it, so a road in the air reads as crossing over what is under it
+    if (roads.fly && roads.fly.size) { g.lineCap = 'butt'; for (const pass of [0, 1]) for (const f of roads.fly.values()) { const S = CLASS[f.k]; if (!S || k < S.from) continue; const runs = raisedRuns(f); if (!runs.length || !seen(f.bb)) continue; const wd = Math.max(S.px, S.m * k); g.strokeStyle = pass ? S.c : '#07090c'; g.lineWidth = pass ? wd : wd + Math.max(2.5, wd * 0.5); g.beginPath(); for (const r of runs) { g.moveTo(sx(r[0]), sz(r[1])); for (let i = 2; i < r.length; i += 2) g.lineTo(sx(r[i]), sz(r[i + 1])); } g.stroke(); } g.lineCap = 'round'; }
     // the metro
     g.strokeStyle = '#b57be6'; g.lineWidth = Math.max(2, 4 * k); g.setLineDash([9, 6]); for (let li = 0; li < lines.length; li++) { const l = lines[li]; if (!seen(lineBox[li])) continue; g.beginPath(); for (let i = 0; i < l.length; i += 2) { if (i) g.lineTo(sx(l[i]), sz(l[i + 1])); else g.moveTo(sx(l[i]), sz(l[i + 1])); } g.stroke(); } g.setLineDash([]);
     // names: nothing is written over a name already there

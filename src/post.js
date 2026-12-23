@@ -23,7 +23,7 @@ void main() {
   gl_FragColor = vec4(ao, dist, 0.0, 1.0);
 }`;
 const OUT_FRAG = /* glsl */`
-varying vec2 vUv; uniform sampler2D tColor, tAO; uniform vec2 uPx; uniform float uOn;
+varying vec2 vUv; uniform sampler2D tColor, tAO; uniform vec2 uPx; uniform float uOn; uniform vec3 uGrade;
 void main() {
   vec4 c = texture2D(tColor, vUv); vec2 a0 = texture2D(tAO, vUv).xy; float ao = 0.0, w = 0.0;
   for (int y = -2; y <= 1; y++) for (int x = -2; x <= 1; x++) { vec2 s = texture2D(tAO, vUv + (vec2(float(x), float(y)) + 0.5) * uPx).xy; float k = 1.0 / (0.02 + abs(s.y - a0.y) / (0.04 * a0.y + 0.02)); ao += s.x * k; w += k; }
@@ -32,7 +32,7 @@ void main() {
   float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); ao = mix(ao, 1.0, smoothstep(0.6, 2.2, lum) * 0.6);
   gl_FragColor = vec4(c.rgb * ao, 1.0);
   #include <tonemapping_fragment>
-  { vec3 g = gl_FragColor.rgb; float l = dot(g, vec3(0.2126, 0.7152, 0.0722)); g = mix(vec3(l), g, 0.93); g = mix(g, g * g * (3.0 - 2.0 * g), 0.16); g *= mix(vec3(0.985, 0.995, 1.03), vec3(1.035, 1.0, 0.955), smoothstep(0.05, 0.7, l)); vec2 q = vUv - 0.5; g *= 1.0 - 0.22 * smoothstep(0.35, 0.95, dot(q, q) * 2.2); gl_FragColor.rgb = clamp(g, 0.0, 1.0); }
+  { vec3 g = gl_FragColor.rgb; float l = dot(g, vec3(0.2126, 0.7152, 0.0722)); g = mix(vec3(l), g, uGrade.x); g = mix(g, g * g * (3.0 - 2.0 * g), uGrade.y); g *= mix(vec3(0.985, 0.995, 1.03), vec3(1.035, 1.0, 0.955), smoothstep(0.05, 0.7, l)); vec2 q = vUv - 0.5; g *= 1.0 - uGrade.z * smoothstep(0.35, 0.95, dot(q, q) * 2.2); gl_FragColor.rgb = clamp(g, 0.0, 1.0); }
   #include <colorspace_fragment>
 }`;
 
@@ -49,8 +49,8 @@ export function makePost(renderer, scene, camera) {
   const size = new THREE.Vector2(); renderer.getDrawingBufferSize(size);
   const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType) });
   const aoRT = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-  const aoMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: AO_FRAG, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tDepth: { value: rt.depthTexture }, uInvProj: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() }, uProj: { value: new THREE.Vector2() }, uRadius: { value: 0.9 }, uIntensity: { value: 1.0 } } });
-  const outMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: OUT_FRAG, depthTest: false, depthWrite: false, uniforms: { tColor: { value: rt.texture }, tAO: { value: aoRT.texture }, uPx: { value: new THREE.Vector2() }, uOn: { value: 1 } } });
+  const aoMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: AO_FRAG, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tDepth: { value: rt.depthTexture }, uInvProj: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() }, uProj: { value: new THREE.Vector2() }, uRadius: { value: 0.9 }, uIntensity: { value: 1.45 } } });
+  const outMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: OUT_FRAG, depthTest: false, depthWrite: false, uniforms: { tColor: { value: rt.texture }, tAO: { value: aoRT.texture }, uPx: { value: new THREE.Vector2() }, uOn: { value: 1 }, uGrade: { value: new THREE.Vector3(1.1, 0.42, 0.18) } } });
   // temporal smoothing, used only in the slow aerial opening: steadies sub-pixel shimmer on distant windows and roofs
   const mkAcc = () => new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false });
   let accA = mkAcc(), accB = mkAcc(), hasHist = false;

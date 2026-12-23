@@ -8,6 +8,7 @@ import { Bike } from './bike.js';
 import { makeBigMap } from './bigmap.js';
 import { TOUCH, PHONE } from './device.js';
 import { makeTouchPad } from './touchpad.js';
+import { loadFlyovers, makeFlyovers, raisedRuns } from './flyover.js';
 import { makePlaceCard } from './placecard.js';
 import { waterTime } from './materials.js';
 import { RIDES, RIDE_IDS, ridePictures } from './rides.js';
@@ -21,6 +22,8 @@ export async function extend(ctx) {
   const bld = { grid: new MultiGrid(32), fronts: [], stats: { buildings: 0 } };
   const W = { scene, canvas, state, ground, bld, roads, city, meta: city.meta, trees: null, metro: null, traffic: null }; state.world = Object.assign(state.world, W); window.__ride.W = W;
 
+  // the flyovers: which roads are raised and how high (before any tile brings its roads)
+  W.fly = Q.get('decks') === '0' ? null : makeFlyovers({ scene, roads, mats: { road: mats.gm.road }, data: await loadFlyovers(index.meta.fv || index.meta.v) }); window.__ride.fly = W.fly;
   // ---------- the things that build a tile, each set up once (its pictures, models and materials), with nothing in them yet ----------
   say('Getting the trees ready…'); await tick();
   W.trees = await makeTreeField(uniforms); for (const c of W.trees.chunks) scene.add(c); state.chunks.push(...W.trees.chunks);
@@ -39,7 +42,7 @@ export async function extend(ctx) {
   const people = await Promise.resolve(buildPeople({ scene, roads, city, uniforms, W })).catch((e) => { console.warn('people not loaded:', e.message); return { update() {}, total: 0 }; }); W.people = people;
 
   // ---------- the city itself, in tiles: only the one the ride starts in is waited for; the rest come while the opening plays ----------
-  const tiles = makeTiles({ index, scene, state, roads, W, mats, sys: { store: ground.store, trees: W.trees, grass: W.grass, litter: W.litter, metro: W.metro, signs, props, clutter, traffic, people, far } }); W.tiles = tiles; window.__ride.tiles = tiles;
+  const tiles = makeTiles({ index, scene, state, roads, W, mats, sys: { fly: W.fly, store: ground.store, trees: W.trees, grass: W.grass, litter: W.litter, metro: W.metro, signs, props, clutter, traffic, people, far } }); W.tiles = tiles; window.__ride.tiles = tiles;
   const STAGE = { ground: 'Laying the streets…', markings: 'Laying the streets…', buildings: 'Raising the buildings…', trees: 'Planting the trees…', clutter: 'Putting up poles, wires and carts…', signs: 'Hanging the signboards…', parking: 'Parking the scooters…' };
   const startAt = Q.has('at') ? Q.get('at').split(',').map(Number) : null;
   say('Loading the streets…'); await tick(); await tiles.loadAt(startAt ? startAt[0] : 0, startAt ? startAt[1] : 0, (T) => say(STAGE[T.stage] || 'Loading the streets…'));
@@ -75,6 +78,8 @@ export async function extend(ctx) {
     const S = map.width, R = 190, k = S / 2 / R, c = Math.cos(bike.h), s = Math.sin(bike.h); mg.clearRect(0, 0, S, S); mg.save(); mg.beginPath(); mg.arc(S / 2, S / 2, S / 2, 0, 7); mg.clip(); mg.fillStyle = 'rgba(18,22,28,0.82)'; mg.fillRect(0, 0, S, S); mg.lineCap = 'round'; mg.lineJoin = 'round';
     const tx = (x, z) => [S / 2 + ((x - bike.x) * c + (z - bike.z) * s) * k, S / 2 + (-(x - bike.x) * s + (z - bike.z) * c) * k];
     const seen = new Set(); for (const it of roads.grid.near(bike.x, bike.z, R + 30)) { const r = it.r; if (seen.has(r)) continue; seen.add(r); if (r.k > 5 && r.k !== 6) continue; mg.strokeStyle = r.k <= 1 ? '#f2e9cf' : r.k === 6 || r.sett ? '#c9b48a' : r.k <= 3 ? '#aeb4bc' : '#6d737b'; mg.lineWidth = Math.max(1.5, r.w * k * (r.k <= 1 ? 1 : 0.8)); mg.beginPath(); for (let i = 0; i < r.p.length; i += 2) { const [px, py] = tx(r.p[i], r.p[i + 1]); if (i) mg.lineTo(px, py); else mg.moveTo(px, py); } mg.stroke(); }
+    // flyovers over everything else: a dark edge either side of the road
+    if (W.fly) { mg.lineCap = 'butt'; for (const pass of [0, 1]) for (const r of seen) { if (!r.h) continue; const f = roads.fly.get(r.id), runs = f ? raisedRuns(f) : []; if (!runs.length) continue; const wd = Math.max(1.5, r.w * k * (r.k <= 1 ? 1 : 0.8)); mg.strokeStyle = pass ? (r.k <= 1 ? '#f2e9cf' : r.k <= 3 ? '#aeb4bc' : '#6d737b') : '#05070a'; mg.lineWidth = pass ? wd : wd + 3; mg.beginPath(); for (const q of runs) for (let i = 0; i < q.length; i += 2) { const [px, py] = tx(q[i], q[i + 1]); if (i) mg.lineTo(px, py); else mg.moveTo(px, py); } mg.stroke(); } mg.lineCap = 'round'; }
     if (W.metro) { mg.strokeStyle = '#a56ad6'; mg.lineWidth = 3; mg.setLineDash([10, 6]); const RR = R + 120; for (let ti = 0; ti < W.metro.tracks.length; ti += 2) { const t = W.metro.tracks[ti]; let on = false; mg.beginPath(); for (const p of t.p) { if (Math.abs(p[0] - bike.x) > RR || Math.abs(p[1] - bike.z) > RR) { on = false; continue; } const [px, py] = tx(p[0], p[1]); if (on) mg.lineTo(px, py); else mg.moveTo(px, py); on = true; } mg.stroke(); } mg.setLineDash([]); }
     mg.fillStyle = '#ffd34d'; mg.beginPath(); mg.moveTo(S / 2, S / 2 - 15); mg.lineTo(S / 2 + 10, S / 2 + 11); mg.lineTo(S / 2, S / 2 + 5); mg.lineTo(S / 2 - 10, S / 2 + 11); mg.closePath(); mg.fill();
     const [nx, ny] = [S / 2 + Math.sin(-bike.h) * (S / 2 - 22), S / 2 - Math.cos(-bike.h) * (S / 2 - 22)]; mg.fillStyle = '#fff'; mg.font = '700 24px sans-serif'; mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.fillText('N', nx, ny); mg.restore();

@@ -51,8 +51,8 @@ export function makeTiles(o) {
     // what is built goes into the picture a few pieces a frame (show(), below): a whole tile handed to the graphics card in one frame is a hitch
     const add = (list) => { for (const c of list) { h.chunks.push(c); showing.push(c, T); } };
     // its roads join the city's (one that a neighbouring tile already brought is the same road), and the traffic's graph
-    const fresh = []; h.roads = roads.add(d.roads, fresh); const touched = sys.traffic ? sys.traffic.addRoads(fresh) : null; const rv = roads.scope(h.roads, inside);
-    yield 'T1'; const city = { meta, cells: d.cells, roads: d.roads, buildings: d.buildings, trees: d.trees, walls: d.walls, places: d.shops, landmarks: d.landmarks, things: d.things, metro: { lines: sys.metro ? sys.metro.linesFor(rect) : [], stations: [] } };
+    const fresh = []; h.roads = roads.add(d.roads, fresh); if (sys.fly) sys.fly.add(fresh); const touched = sys.traffic ? sys.traffic.addRoads(fresh) : null; const rv = roads.scope(h.roads, inside);
+    yield 'T1'; const city = { meta, decks: sys.fly, cells: d.cells, roads: d.roads, buildings: d.buildings, trees: d.trees, walls: d.walls, places: d.shops, landmarks: d.landmarks, things: d.things, metro: { lines: sys.metro ? sys.metro.linesFor(rect) : [], stations: [] } };
     T.stage = 'ground'; const g = yield* groundSteps(city, mats.gm, roads, sys.store); h.cellKeys = g.keys; add(g.chunks);
     T.stage = 'markings'; const mk = yield* rv.markingSteps(city, mats.gm.paint); for (const m of mk) m.userData.range = 1300; add(mk);
     T.stage = 'buildings'; const bld = yield* buildingSteps(city, roads, mats.wallMat, mats.roofMat); h.bld = bld; add(bld.chunks); W.bld.grid.attach(bld.grid); W.bld.stats.buildings += d.buildings.length;
@@ -100,7 +100,7 @@ export function makeTiles(o) {
     if (h.trees) sys.trees.removeTile(h.trees); if (h.metro) sys.metro.removeTile(h.metro); if (h.signs) sys.signs.remove(h.signs); yield 'T6';
     if (h.parked) sys.traffic.unpark(h.parked); if (h.stops) sys.people.removeStops(h.stops); yield 'T7';
     // its roads: one that a tile still there also holds stays
-    if (h.roads) for (let i = 0; i < h.roads.length; i += 100) { const left = roads.release(h.roads.slice(i, i + 100)); if (sys.traffic) sys.traffic.removeRoads(left); yield 'T8'; }
+    if (h.roads) for (let i = 0; i < h.roads.length; i += 100) { const left = roads.release(h.roads.slice(i, i + 100)); if (sys.fly) sys.fly.remove(left); if (sys.traffic) sys.traffic.removeRoads(left); yield 'T8'; }
     if (sys.litter) sys.litter.reset(T.rect); T.h = null; T.data = null; relist(); farDone = false;
   }
   const unbuild = (ms) => { for (const [k, gen] of leaving) { const t0 = performance.now(); let r, t = t0; do { r = gen.next(); const n = performance.now(); if (n - t > stats.removeStepMax) stats.removeStepMax = +(n - t).toFixed(1); t = n; } while (!r.done && t - t0 < ms); if (r.done) leaving.delete(k); break; } };

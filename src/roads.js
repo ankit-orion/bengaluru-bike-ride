@@ -9,8 +9,9 @@ export class Roads {
   add(raw, fresh = null) {
     const out = [];
     for (const r of raw) { let o = this.byId.get(r.id);
-      if (!o) { const p = new Float32Array(r.p.length); for (let k = 0; k < p.length; k++) p[k] = r.p[k] / 100; const cum = new Float32Array(p.length / 2); for (let k = 1; k < cum.length; k++) cum[k] = cum[k - 1] + Math.hypot(p[k * 2] - p[k * 2 - 2], p[k * 2 + 1] - p[k * 2 - 1]);
-        o = { i: r.id, id: r.id, k: r.k, name: r.n, kn: r.kn, w: r.w, ow: r.ow, sw: r.sw, sett: r.st, lanes: r.ln, j: r.j || [], p, cum, len: cum[cum.length - 1], refs: 0, li: this.list.length, items: [] };
+      if (!o) { const f = this.fly ? this.fly.get(r.id) : null; /* a flyover (src/flyover.js): the same road with a point every few metres and a height at each */
+        const p = f ? f.p : new Float32Array(r.p.length); if (!f) for (let k = 0; k < p.length; k++) p[k] = r.p[k] / 100; const cum = new Float32Array(p.length / 2); for (let k = 1; k < cum.length; k++) cum[k] = cum[k - 1] + Math.hypot(p[k * 2] - p[k * 2 - 2], p[k * 2 + 1] - p[k * 2 - 1]);
+        o = { i: r.id, id: r.id, k: r.k, name: r.n, kn: r.kn, w: r.w, ow: r.ow, sw: r.sw, sett: r.st, lanes: r.ln, j: f ? f.j : r.j || [], p, cum, len: cum[cum.length - 1], refs: 0, li: this.list.length, items: [] }; if (f) { o.h = f.h; o.L = f.L; o.R = f.R; o.pl = f.pl; o.po = f.po; }
         for (let s = 0; s + 3 < p.length; s += 2) { const it = { r: o, s }; o.items.push(it); const ax = p[s], az = p[s + 1], bx = p[s + 2], bz = p[s + 3]; this.grid.add(it, Math.min(ax, bx) - 1, Math.min(az, bz) - 1, Math.max(ax, bx) + 1, Math.max(az, bz) + 1); }
         this.list.push(o); this.byId.set(o.id, o); if (fresh) fresh.push(o); }
       o.refs++; out.push(o); }
@@ -35,7 +36,7 @@ export class Roads {
   at(r, s, off, out) {
     s = clamp(s, 0, r.len); let i = 1; const cum = r.cum; while (i < cum.length - 1 && cum[i] < s) i++;
     const ax = r.p[i * 2 - 2], az = r.p[i * 2 - 1], bx = r.p[i * 2], bz = r.p[i * 2 + 1]; const l = cum[i] - cum[i - 1] || 1; const t = (s - cum[i - 1]) / l; const dx = (bx - ax) / l, dz = (bz - az) / l;
-    out.x = ax + (bx - ax) * t + dz * off; out.z = az + (bz - az) * t - dx * off; out.dx = dx; out.dz = dz; return out;
+    out.x = ax + (bx - ax) * t + dz * off; out.z = az + (bz - az) * t - dx * off; out.dx = dx; out.dz = dz; if (r.h) { const h0 = r.h[i - 1], h1 = r.h[i]; out.y = h0 + (h1 - h0) * t; out.sl = (h1 - h0) / l; } else { out.y = 0; out.sl = 0; } return out;
   }
   // painted lines and zebra crossings as one mesh per cell
   buildMarkings(city, material) { return run(this.markingSteps(city, material)); }
@@ -44,8 +45,9 @@ export class Roads {
     const inside = this.inside || null; const geoAt = (x, z) => { if (inside && !inside(x, z)) return null; const k = Math.floor((x - city.meta.x0) / cell) + ',' + Math.floor((z - city.meta.z0) / cell); let g = geos.get(k); if (!g) geos.set(k, (g = new Geo({ position: 3, normal: 3, uv: 2 }))); return g; };
     const strip = (r, s0, s1, off, wd, y = 0.02) => {
       this.at(r, s0, off, P); this.at(r, s1, off, Q); const g = geoAt(P.x, P.z); if (!g) return; const h = wd / 2; const u0 = s0 * 0.35 + off, u1 = s1 * 0.35 + off;
-      const a = g.v({ position: [P.x + P.dz * h, y, P.z - P.dx * h], normal: [0, 1, 0], uv: [u0, 0] }), b = g.v({ position: [P.x - P.dz * h, y, P.z + P.dx * h], normal: [0, 1, 0], uv: [u0, wd * 2] });
-      const c = g.v({ position: [Q.x - Q.dz * h, y, Q.z + Q.dx * h], normal: [0, 1, 0], uv: [u1, wd * 2] }), d = g.v({ position: [Q.x + Q.dz * h, y, Q.z - Q.dx * h], normal: [0, 1, 0], uv: [u1, 0] });
+      const yp = y + P.y, yq = y + Q.y; /* on a flyover the paint lies on the deck */
+      const a = g.v({ position: [P.x + P.dz * h, yp, P.z - P.dx * h], normal: [0, 1, 0], uv: [u0, 0] }), b = g.v({ position: [P.x - P.dz * h, yp, P.z + P.dx * h], normal: [0, 1, 0], uv: [u0, wd * 2] });
+      const c = g.v({ position: [Q.x - Q.dz * h, yq, Q.z + Q.dx * h], normal: [0, 1, 0], uv: [u1, wd * 2] }), d = g.v({ position: [Q.x + Q.dz * h, yq, Q.z - Q.dx * h], normal: [0, 1, 0], uv: [u1, 0] });
       g.quad(a, b, c, d);
     };
     for (const r of this.list) { yield 'm1';
@@ -63,7 +65,7 @@ export class Roads {
     yield 'm2'; const cr = city.things.crossing; const done = new Grid(8);
     for (let i = 0; i < cr.length; i += 2) {
       const x = cr[i], z = cr[i + 1]; if (done.at(x, z).length) continue; const n = this.nearest(x, z, 5, (r) => r.k <= 3); if (!n) continue; done.add(1, x - 4, z - 4, x + 4, z + 4);
-      const r = n.r, g = geoAt(x, z), hw = r.w / 2 - 0.35, y = 0.022; if (!g) continue;
+      const r = n.r, g = geoAt(x, z), hw = r.w / 2 - 0.35, y = 0.022 + (r.h ? r.h[n.s >> 1] + (r.h[(n.s >> 1) + 1] - r.h[n.s >> 1]) * n.t : 0); if (!g) continue;
       for (let o = -hw; o < hw - 0.3; o += 1.0) { const cx = n.px + n.dz * (o + 0.25), cz = n.pz - n.dx * (o + 0.25); const hx = n.dx * 1.5, hz = n.dz * 1.5, wx = n.dz * 0.25, wz = -n.dx * 0.25;
         const a = g.v({ position: [cx - hx - wx, y, cz - hz - wz], normal: [0, 1, 0], uv: [o, 0] }), b = g.v({ position: [cx - hx + wx, y, cz - hz + wz], normal: [0, 1, 0], uv: [o + 0.5, 0] }), c = g.v({ position: [cx + hx + wx, y, cz + hz + wz], normal: [0, 1, 0], uv: [o + 0.5, 1.5] }), d = g.v({ position: [cx + hx - wx, y, cz + hz - wz], normal: [0, 1, 0], uv: [o, 1.5] }); g.quad(a, d, c, b); }
     }

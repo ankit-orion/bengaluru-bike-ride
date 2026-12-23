@@ -43,7 +43,7 @@ export class Bike {
   // is the whole vehicle clear of walls, trunks, furniture and other vehicles here?
   fits(x, z, h) { const fx = Math.sin(h), fz = -Math.cos(h); for (const pr of this.ride.probes) if (this.solidAt(x + fx * pr[0], z + fz * pr[0], pr[1] + 0.12)) return false; return true; }
   // move to the nearest spot where it fits: tried along its own line first, then to either side
-  findRoom() { if (this.fits(this.x, this.z, this.h)) return true; const fx = Math.sin(this.h), fz = -Math.cos(this.h), rx = -fz, rz = fx; for (let d = 1; d <= 40; d += 1) for (const sd of [0, 1.2, -1.2, 2.4, -2.4, 3.8, -3.8]) for (const al of [d, -d]) { const x = this.x + fx * al + rx * sd, z = this.z + fz * al + rz * sd; if (this.fits(x, z, this.h)) { this.x = x; this.z = z; this.y = this.ctx.ground.onRoad(x, z) ? 0 : KERB; return true; } } return false; }
+  findRoom() { if (this.fits(this.x, this.z, this.h)) return true; const fx = Math.sin(this.h), fz = -Math.cos(this.h), rx = -fz, rz = fx; for (let d = 1; d <= 40; d += 1) for (const sd of [0, 1.2, -1.2, 2.4, -2.4, 3.8, -3.8]) for (const al of [d, -d]) { const x = this.x + fx * al + rx * sd, z = this.z + fz * al + rz * sd; if (this.fits(x, z, this.h)) { this.x = x; this.z = z; this.y = this.restY(x, z); return true; } } return false; }
   // whoever rides the motorbike or drives the car is one of the seated people the traffic uses: listed each frame after the traffic's own
   seatRider(rd, cam) { const R = this.ride, mo = this.motor; if (!mo || !mo.seat || !rd || !this.group.visible || !R.pose) return; if (this.view !== 'tpp' && !R.fppRider) return;
     (mo.bodyG || mo.turn).updateWorldMatrix(true, false); const p = this._sv.copy(mo.seat); if (R.seatUp) p.y += R.seatUp; p.applyMatrix4((mo.bodyG || mo.turn).matrixWorld); rd.add(p.x, p.y, p.z, Math.PI - this.h, -this.lean /* the people's roll is the other way round from the ride's */, R.pose, 9001, Math.hypot(cam.position.x - p.x, cam.position.z - p.z), R.helmet || 0, (R.kind === 'supercar' ? 2 : 1) | (R.suit ? 4 : 0)); }
@@ -52,10 +52,14 @@ export class Bike {
   inBuilding(x, z) { for (const b of this.ctx.bld.grid.at(x, z)) { if (x < b.bb[0] || x > b.bb[2] || z < b.bb[1] || z > b.bb[3]) continue; if (pip(b.ring, x, z)) { let hole = false; for (const h of b.holes) if (pip(h, x, z)) { hole = true; break; } if (!hole) return true; } } return false; }
   // put down somewhere else, at rest: a clear spot is found near it and the camera starts again behind
   teleport(x, z, h) { this.place(x, z, h); this.lean = this.leanV = this.steer = this.throttle = this.roll = this.pitch = this.pitchV = this.delta = this.yawRate = this.along = 0; this.gear = 0; this.shift = 0; this.rev = 0; this.touching = 0; this.slx = this.slz = this.spin = this.stun = 0; this.down = null; this.sink = null; this.camYaw = null; this.lookYaw = this.lookPitch = 0; for (const c in this.keys) this.keys[c] = false; return this.findRoom(); }
-  place(x, z, h) { this.x = x; this.z = z; this.h = h; this.v = 0; this.y = this.ctx.ground.onRoad(x, z) ? 0 : KERB; }
+  place(x, z, h) { this.x = x; this.z = z; this.h = h; this.v = 0; this.y = this.restY(x, z); this.targetY = this.y; this.slope = 0; }
   // does a circle of radius rad at (x, z) touch anything solid: walls, trunks, street furniture, people, vehicles, the edge of the map?
   solidAt(x, z, rad) { const w = this.ctx, B = w.meta.bound; if (x < B.x0 + 30 || x > B.x1 - 30 || z < B.z0 + 30 || z > B.z1 - 30) return true; if (!this.solid) this.solid = makeSolid(w);
-    this.hitCar = null; if (this.solid.hit(x, z, rad) || (w.people && w.people.hits && w.people.hits(x, z, rad))) return true; if (w.traffic && w.traffic.hits(x, z, rad)) { this.hitCar = w.traffic.hitCar; return true; } return false; }
+    this.hitCar = null; const F = w.fly; if (F && F.solid(x, z, rad, this.y)) return true;
+    if (this.y > 1.7) { if (w.traffic && w.traffic.hits(x, z, rad, this.y)) { this.hitCar = w.traffic.hitCar; return true; } return false; } // up on a flyover: the street below is not in the way
+    if (this.solid.hit(x, z, rad) || (w.people && w.people.hits && w.people.hits(x, z, rad))) return true; if (w.traffic && w.traffic.hits(x, z, rad, this.y)) { this.hitCar = w.traffic.hitCar; return true; } return false; }
+  // the height something put down at (x, z) stands at: on the deck when the nearest road there is a flyover, else road or kerb
+  restY(x, z) { const w = this.ctx, F = w.fly; if (F && F.count) { const n = w.roads.nearest(x, z, 9); if (n && n.r.h) { const h = F.heightOn(n); if (h > 0.3 && n.d < n.r.w / 2) return h; } } return w.ground.onRoad(x, z) ? 0 : KERB; }
   blocked(x, z) {
     const w = this.ctx; const B = w.meta.bound; if (x < B.x0 + 30 || x > B.x1 - 30 || z < B.z0 + 30 || z > B.z1 - 30) return true;
     for (const b of w.bld.grid.at(x, z)) { if (x < b.bb[0] || x > b.bb[2] || z < b.bb[1] || z > b.bb[3]) continue; if (pip(b.ring, x, z)) { let hole = false; for (const h of b.holes) if (pip(h, x, z)) { hole = true; break; } if (!hole) return true; } }
@@ -160,10 +164,13 @@ export class Bike {
     // into the water: it drops onto the surface with a jolt, loses its way, fills and goes down; the ride then puts it back on the nearest road
     const GR = this.ctx.ground; if (!this.sink && GR.inWater && GR.inWater(this.x, this.z)) { this.sink = { t: 0, v: Math.abs(this.v) }; this.events.push('splash'); this.bump = 1.4; this.slx *= 0.3; this.slz *= 0.3; this.spin *= 0.3; }
     if (this.sink) { const s = this.sink; s.t += dt; this.v *= Math.exp(-(s.t < 0.3 ? 3.6 : 2.4) * dt); const afloat = WATER_Y - (R.kind === 'supercar' ? 0.3 : 0.5), under = WATER_Y - (R.kind === 'supercar' ? 1.6 : 2.1); this.y = s.t < 0.4 ? damp(this.y, afloat, 10, dt) : Math.max(under, this.y - (R.kind === 'supercar' ? 0.55 : 0.95) * dt * Math.min(1, s.t)); this.targetY = this.y; this.pitch = damp(this.pitch, R.kind === 'supercar' ? -0.16 : 0, 1.2, dt); this.bump = damp(this.bump, 0, 7, dt); if (s.t > 2.7 && !s.done) { s.done = true; if (this.onSunk) this.onSunk(); } }
-    else { const gy = this.ctx.ground.onRoad(this.x + Math.sin(this.h) * R.front, this.z - Math.cos(this.h) * R.front) ? 0 : KERB; if (Math.abs(gy - this.targetY) > 0.05 && Math.abs(this.v) > 0.8) { this.events.push('kerb'); this.bump = motor ? 0.6 : 1; this.v *= 0.94; } this.targetY = gy; this.y = damp(this.y, gy, 14, dt); this.bump = damp(this.bump, 0, 7, dt); }
+    else { const sh = Math.sin(this.h), ch = Math.cos(this.h), F = this.ctx.fly, dF = F ? F.surface(this.x + sh * R.front, this.z - ch * R.front, this.y) : -1, dB = F && dF >= 0 ? F.surface(this.x - sh * R.front, this.z + ch * R.front, this.y) : -1;
+      if (dF >= 0) { // on a flyover: it follows the deck under its two wheels, and tips with the slope
+        const gy = dB >= 0 ? (dF + dB) / 2 : dF; this.targetY = gy; this.y = damp(this.y, gy, 30, dt); this.slope = damp(this.slope || 0, dB >= 0 ? Math.atan2(dF - dB, 2 * R.front) : 0, 12, dt); this.bump = damp(this.bump, 0, 7, dt); }
+      else { const gy = this.ctx.ground.onRoad(this.x + sh * R.front, this.z - ch * R.front) ? 0 : KERB; if (Math.abs(gy - this.targetY) > 0.05 && Math.abs(this.v) > 0.8) { this.events.push(this.y - gy > 1.5 ? 'crash' : 'kerb'); this.bump = motor ? 0.6 : 1; this.v *= 0.94; } this.targetY = gy; this.y = this.y - gy > 0.6 ? Math.max(gy, this.y - Math.max(4, (this.y - gy) * 9) * dt) : damp(this.y, gy, 14, dt); this.slope = damp(this.slope || 0, 0, 10, dt); this.bump = damp(this.bump, 0, 7, dt); } }
     this.lookIdle += dt; if (this.lookIdle > 1.6) { this.lookYaw = damp(this.lookYaw, 0, 2.2, dt); this.lookPitch = damp(this.lookPitch, 0, 2.2, dt); }
     this.wheelSpin += step / BG.WHEEL_R; this.roll += step;
-    const g = this.group; g.position.set(this.x, this.y, this.z); g.rotation.set(0, -this.h, 0);
+    const g = this.group; g.position.set(this.x, this.y, this.z); g.rotation.set(this.slope || 0, -this.h, 0, 'YXZ');
     if (motor) { const mo = this.motor, two = !!R.leanMax; mo.root.rotation.z = two ? this.lean : 0; mo.root.position.y = two ? (R.tyreR || 0.06) * (1 - Math.cos(this.lean)) : 0; mo.pose(this.roll, this.delta, this.pitch, two ? 0 : -this.lean); return; }
     { const kmh = Math.round(Math.abs(this.v) * 3.6), key = kmh + (this.reversing ? 1000 : 0); if (key !== this.dispKey) { this.dispKey = key; this.model.drawSpeed(kmh, this.reversing); } }
     // the cranks turn only while pedalling; coasting, the feet settle level
@@ -186,7 +193,7 @@ export class Bike {
       cam.position.set(fx - sy * cp * d, Math.max(this.y + 0.35, fy + sp * d + 0.25), fz + cy * cp * d); cam.up.set(0, 1, 0); cam.lookAt(fx + sy * C.look, fy + 0.3, fz - cy * C.look); fov = C.fov + (motor ? Math.min(16, Math.max(0, this.v) * 0.22) : Math.min(9, Math.max(0, this.v) * 0.75));
     } else {
       const bob = (motor ? 0 : Math.sin(this.dist * 2.1) * 0.006 * Math.min(1, this.v / 3)) + this.bump * 0.03 * Math.sin(this.ctx.state.t * 40), e = this.eye, cl = Math.cos(this.lean), sl = Math.sin(this.lean), ey = e[1] * cl + e[0] * sl, ex = e[0] * cl - e[1] * sl, ez = e[2];
-      cam.position.set(this.x + ex * ch - ez * sh, this.y + ey + bob, this.z + ex * sh + ez * ch); cam.rotation.set(R.pitch + this.lookPitch, -this.h - this.lookYaw, this.lean * (motor && !R.leanMax ? 1 : 0.55), 'YXZ'); fov = R.fov + (motor ? Math.min(14, Math.max(0, this.v) * 0.19) : Math.min(8, this.v * 0.7));
+      cam.position.set(this.x + ex * ch - ez * sh, this.y + ey + bob, this.z + ex * sh + ez * ch); cam.rotation.set(R.pitch + this.lookPitch + (this.slope || 0) * Math.cos(this.lookYaw), -this.h - this.lookYaw, this.lean * (motor && !R.leanMax ? 1 : 0.55), 'YXZ'); fov = R.fov + (motor ? Math.min(14, Math.max(0, this.v) * 0.19) : Math.min(8, this.v * 0.7));
     }
     fov = tallFov(fov, cam.aspect);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 3, dt); cam.updateProjectionMatrix(); }

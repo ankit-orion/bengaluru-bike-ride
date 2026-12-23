@@ -43,7 +43,7 @@ const ROAD_WEAR = (k) => /* glsl */`
   float gator = (1.0 - smoothstep(0.0, 0.07 + wide * 6.0, rw_crack(wq2 * 4.6))) * smoothstep(0.74, 0.8, rw_n(wp * 0.085 + 23.0));
   vec2 pc = floor(wp / 11.0), pf = wp - (pc + 0.5) * 11.0; float pa = rw_h(pc + 9.1) * 6.2832, pe = step(rw_h(pc + 5.5), 0.42); vec2 ph = rw_h2(pc + 3.7);
   vec2 pq = vec2(cos(pa) * pf.x + sin(pa) * pf.y, cos(pa) * pf.y - sin(pa) * pf.x) - (rw_h2(pc + 1.3) - 0.5) * 4.0, pd = abs(pq) - vec2(0.7 + ph.x * 1.7, 0.45 + ph.y * 0.9);
-  float psd = max(pd.x, pd.y) + (rw_n(wp * 3.0) - 0.5) * 0.07, patchM = (1.0 - smoothstep(0.0, 0.025, psd)) * pe, rim = (1.0 - smoothstep(0.0, 0.04 + wide, abs(psd))) * pe;
+  float psd = max(pd.x, pd.y) + (rw_n(wp * 2.2) - 0.5) * 0.035, patchM = (1.0 - smoothstep(0.0, 0.025, psd)) * pe, rim = (1.0 - smoothstep(0.0, 0.04 + wide, abs(psd))) * pe;
   vec2 mc = floor(wp / 27.0), mq = wp - (mc + 0.5) * 27.0 - (rw_h2(mc + 12.3) - 0.5) * 17.0; float mr = length(mq), me = step(rw_h(mc + 2.2), 0.6);
   float cover = (1.0 - smoothstep(0.30, 0.315, mr)) * me, collar = (1.0 - smoothstep(0.45, 0.47, max(abs(mq.x), abs(mq.y)))) * me * (1.0 - cover);
   float oil = smoothstep(0.6, 0.8, rw_f(wp * 0.55 + 40.0)) * smoothstep(0.45, 0.7, rw_n(wp * 0.07 + 2.0)), dust = smoothstep(0.52, 0.8, rw_f(wp * 0.22 + 9.0));

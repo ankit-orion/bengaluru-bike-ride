@@ -1,4 +1,4 @@
-import { THREE, Grid, hash, clamp, damp } from './core.js';
+import { THREE, Grid, hash, clamp, damp, run } from './core.js';
 import { buildVehicleGeometry, createVehicleMaterials } from './vehicles.js';
 import { makeSolid, reach } from './physics.js';
 
@@ -37,7 +37,9 @@ const SEATS = {
 for (let z = -5.1; z < 3.9; z += 0.8) for (const sd of [1, -1]) { if (sd > 0 && z > -1.7 && z < 0.25) continue; for (const dx of [0.2, -0.2]) SEATS.bus.list.push({ o: [sd * (0.74 + dx) + 0.72, -0.055, z + 0.165 - 4.55], pose: 'sit', p: 0.2, flags: INSIDE, far: true }); }
 
 export function buildTraffic({ scene, roads, ground, city, W }) {
-  const edges = roads.buildGraph(); const byRoad = new Map(); for (const e of edges) { let l = byRoad.get(e.r); if (!l) byRoad.set(e.r, (l = [])); l.push(e); }
+  // The road graph grows and shrinks with the city: roads arrive and leave tile by tile (addRoads / removeRoads below).
+  let edges = []; const byRoad = new Map(), nodes = new Map(), nkey = (x, z) => Math.round(x * 100) + ',' + Math.round(z * 100);
+  const node = (x, z) => { const k = nkey(x, z); let n = nodes.get(k); if (!n) nodes.set(k, (n = { k, x, z, out: [], ins: [], inside: [], t0: -1e9, want: -1e9, wantE: null, jn: false, rad: 0, tee: null, teeRad: 0 })); return n; };
   // Materials come with the models (see createVehicleMaterials). Three levels of detail per kind:
   // near (every part, within about 20 m of the eye), mid (reduced, to about 70 m) and far (one coarse
   // mesh). Each level is its own set of instanced meshes, filled every frame by distance.
@@ -67,20 +69,39 @@ export function buildTraffic({ scene, roads, ground, city, W }) {
   // A street gives up a strip by the kerb to parked vehicles only where the traffic still has room beside it: both
   // kerbs on a wide street, one on a middling one, none on a narrow one. Each vehicle is then tested against the
   // buildings, tree trunks, street furniture and the vehicles already placed, and left out if it would touch any.
-  const solid = makeSolid(W), STRIP = 2.05; const parked = new Grid(64), placed = new Grid(8); const P = {}; let nParked = 0; const parkStats = { tried: 0, inWall: 0, onAnother: 0 };
+  const solid = makeSolid(W), STRIP = 2.05; const parked = new Grid(64); let placed = null, park = null; const P = {}; let nParked = 0; const parkStats = { tried: 0, inWall: 0, onAnother: 0 };
   const apart = (a, b) => { // two rectangles: is there a line between them?
     for (const q of [a, b]) for (let k = 0; k < 2; k++) { const ang = q.a + k * Math.PI / 2, dx = Math.sin(ang), dz = Math.cos(ang); const d = Math.abs((b.x - a.x) * dx + (b.z - a.z) * dz); if (d > reach(a.a, a.hl, a.hw, dx, dz) + reach(b.a, b.hl, b.hw, dx, dz) + 0.06) return true; } return false; };
-  const park = (kind, x, z, ang, col, lean, row) => { const pl = pools[kind], it = { kind, x, z, a: ang, c: col, lean, hl: pl.halfL, hw: pl.halfW, row }; parkStats.tried++;
-    if (!solid.boxFree(x, z, ang, it.hl, it.hw)) { parkStats.inWall++; return; }
-    for (const o of placed.near(x, z, 7)) if (o.row !== row && !apart(it, o)) { parkStats.onAnother++; return; }
-    parked.add(it, x, z, x, z); placed.add(it, x, z, x, z); nParked++; };
-  for (const r of roads.list) { r.pkL = 0; r.pkR = 0; if (!(r.k === 2 || r.k === 3 || r.sett) || r.len < 25 || r.w < 5) continue; const need = r.ow ? 2.4 : 3.9, both = r.w - STRIP * 2 >= need, one = r.w - STRIP >= need; if (!one) continue;
-    const sides = both ? [1, -1] : [hash(r.i * 17 + 5) < 0.5 ? 1 : -1]; for (const sd of sides) { if (sd > 0) r.pkL = STRIP; else r.pkR = STRIP; }
-    const jd = []; for (let i = 0; i < r.j.length; i += 2) jd.push(r.cum[r.j[i]], r.j[i + 1] + 4); const clear = (s) => { for (let i = 0; i < jd.length; i += 2) if (Math.abs(s - jd[i]) < jd[i + 1]) return false; return s > 4 && s < r.len - 4; };
-    for (const side of sides) { let s = 6 + hash(r.i * 11 + side) * 20; let n = 0; while (s < r.len - 6) { const hv = hash(r.i * 131 + Math.floor(s) * 7 + side * 3); const two = hv < 0.6, row = r.i * 4000 + (side > 0 ? 2000 : 0) + n;
-      if (two) { const cnt = 2 + Math.floor(hash(r.i + s * 3) * 6); for (let c = 0; c < cnt; c++) { const ss = s + c * 0.78; if (!clear(ss)) continue; roads.at(r, ss, side * (r.w / 2 - 1.02), P); const kind = hash(r.i * 7 + c + s) < 0.55 ? 'scooter' : 'motorbike'; const ang = Math.atan2(P.dx, P.dz) + side * 1.15 + (hash(c + s) - 0.5) * 0.25; park(kind, P.x, P.z, ang, KIND[kind].colors[Math.floor(hash(r.i + c * 13 + s) * KIND[kind].colors.length)], -0.16, row); } s += cnt * 0.78 + 5 + hash(s) * 22; }
-      else { if (clear(s) && clear(s + 4)) { const kind = hv < 0.75 ? 'hatch' : hv < 0.85 ? 'sedan' : hv < 0.94 ? 'suv' : hv < 0.98 ? 'auto' : 'tempo'; roads.at(r, s + 2, side * (r.w / 2 - 1.0), P); park(kind, P.x, P.z, Math.atan2(P.dx, P.dz) + (side < 0 ? Math.PI : 0), KIND[kind].colors[Math.floor(hash(r.i * 5 + s) * KIND[kind].colors.length)], 0, row); } s += 6 + hash(s * 3 + r.i) * 26; }
-      if (++n > 400) break; } } }
+  const parkOne = (kind, x, z, ang, col, lean, row) => { const pl = pools[kind], it = { kind, x, z, a: ang, c: col, lean, hl: pl.halfL, hw: pl.halfW, row }; parkStats.tried++;
+    if (!solid.boxFree(x, z, ang, it.hl, it.hw)) { parkStats.inWall++; return null; }
+    for (const o of placed.near(x, z, 7)) if (o.row !== row && !apart(it, o)) { parkStats.onAnother++; return null; }
+    parked.add(it, x, z, x, z); placed.add(it, x, z, x, z); nParked++; return it; };
+  // one tile's kerbs: list = the tile's roads, inside(x, z) = is this spot in the tile itself. Run it once the tile's buildings,
+  // trees and street furniture are there (they decide where a vehicle fits). Returns what it parked, for unpark() later.
+  function* parkSteps(list, inside = null) { const mine = []; placed = new Grid(8); park = (kind, x, z, ang, col, lean, row) => { if (inside && !inside(x, z)) return; const it = parkOne(kind, x, z, ang, col, lean, row); if (it) mine.push(it); };
+  for (const r of list) { yield 'k1'; if (r.pkL === undefined) { r.pkL = 0; r.pkR = 0; } if (!(r.k === 2 || r.k === 3 || r.sett) || r.len < 25 || r.w < 5) continue; const need = r.ow ? 2.4 : 3.9, both = r.w - STRIP * 2 >= need, one = r.w - STRIP >= need; if (!one) continue;
+      const sides = both ? [1, -1] : [hash(r.i * 17 + 5) < 0.5 ? 1 : -1]; for (const sd of sides) { if (sd > 0) r.pkL = STRIP; else r.pkR = STRIP; }
+      const jd = []; for (let i = 0; i < r.j.length; i += 2) jd.push(r.cum[r.j[i]], r.j[i + 1] + 4); const clear = (s) => { for (let i = 0; i < jd.length; i += 2) if (Math.abs(s - jd[i]) < jd[i + 1]) return false; return s > 4 && s < r.len - 4; };
+      for (const side of sides) { let s = 6 + hash(r.i * 11 + side) * 20; let n = 0; while (s < r.len - 6) { const hv = hash(r.i * 131 + Math.floor(s) * 7 + side * 3); const two = hv < 0.6, row = r.i * 4000 + (side > 0 ? 2000 : 0) + n;
+        if (two) { const cnt = 2 + Math.floor(hash(r.i + s * 3) * 6); for (let c = 0; c < cnt; c++) { const ss = s + c * 0.78; if (!clear(ss)) continue; roads.at(r, ss, side * (r.w / 2 - 1.02), P); const kind = hash(r.i * 7 + c + s) < 0.55 ? 'scooter' : 'motorbike'; const ang = Math.atan2(P.dx, P.dz) + side * 1.15 + (hash(c + s) - 0.5) * 0.25; park(kind, P.x, P.z, ang, KIND[kind].colors[Math.floor(hash(r.i + c * 13 + s) * KIND[kind].colors.length)], -0.16, row); } s += cnt * 0.78 + 5 + hash(s) * 22; }
+        else { if (clear(s) && clear(s + 4)) { const kind = hv < 0.75 ? 'hatch' : hv < 0.85 ? 'sedan' : hv < 0.94 ? 'suv' : hv < 0.98 ? 'auto' : 'tempo'; roads.at(r, s + 2, side * (r.w / 2 - 1.0), P); park(kind, P.x, P.z, Math.atan2(P.dx, P.dz) + (side < 0 ? Math.PI : 0), KIND[kind].colors[Math.floor(hash(r.i * 5 + s) * KIND[kind].colors.length)], 0, row); } s += 6 + hash(s * 3 + r.i) * 26; }
+        if (++n > 400) break; } } }
+    placed = null; return mine; }
+  function unpark(mine) { const gone = new Set(mine); for (const it of mine) parked.remove(it, it.x, it.z, it.x, it.z); nParked -= mine.length; nearParked = nearParked.filter((p) => !gone.has(p)); }
+  // roads that have just arrived become stretches of the graph; a road that has not been here before has no parked strips yet
+  function addRoads(fresh) { const touched = new Set();
+    for (const r of fresh) { if (r.pkL === undefined) { r.pkL = 0; r.pkR = 0; } if (r.k > 3 || r.len < 4 || byRoad.has(r)) continue; const n = r.p.length / 2, a = node(r.p[0], r.p[1]), b = node(r.p[n * 2 - 2], r.p[n * 2 - 1]);
+      const lanes = r.ow ? Math.max(1, Math.min(3, r.lanes || Math.round(r.w / 3.4))) : 1; const fwd = { r, dir: 1, from: a, to: b, lanes, cars: [] }; a.out.push(fwd); b.ins.push(fwd); edges.push(fwd); const l = [fwd];
+      if (!r.ow) { const back = { r, dir: -1, from: b, to: a, lanes, cars: [] }; b.out.push(back); a.ins.push(back); edges.push(back); fwd.twin = back; back.twin = fwd; l.push(back); } byRoad.set(r, l); touched.add(a); touched.add(b); }
+    return touched; }
+  function removeRoads(gone) { let any = false;
+    for (const r of gone) { const l = byRoad.get(r); if (!l) continue; any = true; byRoad.delete(r); for (const e of l) { for (const c of e.cars.slice()) drop(c); e.dead = true; let i = e.from.out.indexOf(e); if (i >= 0) e.from.out.splice(i, 1); i = e.to.ins.indexOf(e); if (i >= 0) e.to.ins.splice(i, 1); } for (const e of l) for (const n of [e.from, e.to]) if (!n.out.length && !n.ins.length) nodes.delete(n.k); }
+    if (!any) return; edges = edges.filter((e) => !e.dead); for (const c of cars) if (c.next && c.next.dead) c.next = undefined;
+    for (const n of nodes.values()) if ((n.tee && n.tee.some((t) => t.e.dead)) || n.dirty) fixNode(n); for (const r of gone) { const n = r.p.length / 2; for (const q of [nodes.get(nkey(r.p[0], r.p[1])), nodes.get(nkey(r.p[n * 2 - 2], r.p[n * 2 - 1]))]) if (q) fixNode(q); } }
+  // after a tile has come: its junctions are worked out again (a road that was only half known may now meet others), and
+  // every stretch in it is asked again whether its lane is clear of buildings, now that the buildings are there
+  function* settleSteps(list, rect, touched = null) { let i = 0; for (const r of list) { const l = byRoad.get(r); if (l) for (const e of l) e.ok = undefined; }
+    for (const n of nodes.values()) { if ((i++ & 63) === 0) yield 'k2'; if ((touched && touched.has(n)) || !rect || (n.x > rect.x0 - 70 && n.x < rect.x1 + 70 && n.z > rect.z0 - 70 && n.z < rect.z1 + 70)) fixNode(n); } }
 
   // ---------- moving vehicles ----------
   const cars = []; const MAXN = 118; let spawnT = 0, seed = 1; const events = []; const active = []; const tmp = [], tmpP = [];
@@ -91,11 +112,10 @@ export function buildTraffic({ scene, roads, ground, city, W }) {
   // a stretch is driven only if its lane does not run through a building (the map has a few that overhang the street)
   const laneOk = (e) => { if (e.ok === undefined) { let bad = 0, n = 0; for (let q = 2; q < e.r.len; q += 5) { posOn(e, q, 0, P); n++; if (solid.inBuilding(P.x, P.z)) bad++; } e.ok = bad <= (n > 12 ? 1 : 0); if (!e.ok) badLanes++; } return e.ok; }; let badLanes = 0;
   // real junctions (three or more streets meet): one stream at a time goes through, the rest wait at a line drawn clear of the cross street
-  for (const e of edges) { const n = e.to; (n.ins || (n.ins = [])).push(e); } const nodeSet = new Set(); for (const e of edges) { nodeSet.add(e.from); nodeSet.add(e.to); }
-  for (const n of nodeSet) { const rs = new Set(); let rad = 0; for (const e of n.out) { rs.add(e.r); rad = Math.max(rad, e.r.w / 2); } for (const e of n.ins || []) { rs.add(e.r); rad = Math.max(rad, e.r.w / 2); } n.jn = rs.size >= 3; n.rad = Math.min(9, rad); n.inside = []; n.t0 = -1e9; n.want = -1e9; n.wantE = null; }
-  // a street that ends on the side of another (the other is not cut there): its traffic joins that road part-way along, after giving way
-  let nTee = 0; for (const n of nodeSet) { const own = new Set(); for (const e of n.out) own.add(e.r); for (const e of n.ins || []) own.add(e.r); const hit = roads.nearest(n.x, n.z, 1.5, (r) => r.k <= 3 && r.len >= 4 && !own.has(r)); if (!hit) continue; const r = hit.r, i = hit.s / 2, at = r.cum[i] + hit.t * (r.cum[i + 1] - r.cum[i]); if (at < 6 || at > r.len - 6) continue;
-    n.tee = (byRoad.get(r) || []).map((e) => ({ e, s0: e.dir > 0 ? at : r.len - at })); n.teeRad = r.w / 2; if (n.tee.length) nTee++; else n.tee = null; }
+  let nTee = 0; const fixNode = (n) => { const rs = new Set(); let rad = 0; for (const e of n.out) { rs.add(e.r); rad = Math.max(rad, e.r.w / 2); } for (const e of n.ins) { rs.add(e.r); rad = Math.max(rad, e.r.w / 2); } n.jn = rs.size >= 3; n.rad = Math.min(9, rad); if (n.tee) nTee--; n.tee = null; n.dirty = false;
+    // a street that ends on the side of another (the other is not cut there): its traffic joins that road part-way along, after giving way
+    const hit = roads.nearest(n.x, n.z, 1.5, (r) => r.k <= 3 && r.len >= 4 && !rs.has(r)); if (!hit) return; const r = hit.r, i = hit.s / 2, at = r.cum[i] + hit.t * (r.cum[i + 1] - r.cum[i]); if (at < 6 || at > r.len - 6) return;
+    n.tee = (byRoad.get(r) || []).map((e) => ({ e, s0: e.dir > 0 ? at : r.len - at })); n.teeRad = r.w / 2; if (n.tee.length) nTee++; else n.tee = null; };
   const pickNext = (c, e) => { const n = e.to, outs = n.out.filter((o) => o !== e.twin && o.r.k <= 3 && laneOk(o)); let k = outs.length; if (n.tee) for (const t of n.tee) if (laneOk(t.e)) k++; if (!k) { c.nextS0 = 0; return e.twin && laneOk(e.twin) ? e.twin : null; }
     let i = Math.floor(hash(seed++) * k); if (i < outs.length) { c.nextS0 = 0; return outs[i]; } i -= outs.length; for (const t of n.tee) if (laneOk(t.e) && i-- === 0) { c.nextS0 = t.s0; return t.e; } c.nextS0 = 0; return null; };
   let now = 0; const letGo = (c, i) => { const q = c.cl[i].nd, j = q.inside.indexOf(c); if (j >= 0) q.inside.splice(j, 1); c.cl.splice(i, 1); }, holds = (c, n) => { if (c.cl) for (const q of c.cl) if (q.nd === n) return true; return false; };
@@ -106,12 +126,12 @@ export function buildTraffic({ scene, roads, ground, city, W }) {
   function drop(c) { if (c.cl) for (let k = c.cl.length - 1; k >= 0; k--) letGo(c, k); const i = c.e.cars.indexOf(c); if (i >= 0) c.e.cars.splice(i, 1); const j = cars.indexOf(c); if (j >= 0) cars.splice(j, 1); }
 
   const M = new THREE.Matrix4(), Qt = new THREE.Quaternion(), Ql = new THREE.Quaternion(), Ps = new THREE.Vector3(), One = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), fw = new THREE.Vector3(0, 0, 1), colr = new THREE.Color(); let parkT = 0, nearParked = [];
-  let eyeX = 0, eyeZ = 0;
+  let eyeX = 0, eyeZ = 0, orgX = 0, orgZ = 0; // org: where the vehicles are counted from this frame, a spot near the eye (see Geo.build in core.js for why)
   // o keeps the level a vehicle was last drawn at, so it does not flicker at a boundary
   const put = (kind, x, y, z, a, lean, col, rd, o) => { const p = pools[kind]; const d = Math.hypot(x - eyeX, z - eyeZ); let lv = o.lod;
     if (lv === undefined) lv = d < NEAR_IN ? 0 : d < MID_IN ? 1 : 2; else if (lv === 0) { if (d > NEAR_OUT) lv = d > MID_OUT ? 2 : 1; } else if (lv === 1) { if (d < NEAR_IN) lv = 0; else if (d > MID_OUT) lv = 2; } else if (d < MID_IN) lv = d < NEAR_IN ? 0 : 1;
     o.lod = lv; let set = p.lv[lv]; if (set.n >= set.cap) { if (lv !== 0) return; lv = 1; set = p.lv[1]; if (set.n >= set.cap) return; }
-    Qt.setFromAxisAngle(up, a); if (lean) { Ql.setFromAxisAngle(fw, lean); Qt.multiply(Ql); } Ps.set(x, y, z); M.compose(Ps, Qt, One); const i = set.n++; for (const im of set.meshes) im.setMatrixAt(i, M); set.paint.setColorAt(i, col);
+    Qt.setFromAxisAngle(up, a); if (lean) { Ql.setFromAxisAngle(fw, lean); Qt.multiply(Ql); } Ps.set(x - orgX, y, z - orgZ); M.compose(Ps, Qt, One); const i = set.n++; for (const im of set.meshes) im.setMatrixAt(i, M); set.paint.setColorAt(i, col);
     if (d < SHADOW_R) { const sh = lv === 0 ? p.shNear : p.shFar; if (sh.n < sh.cap) sh.im.setMatrixAt(sh.n++, M); }
     if (rd) seatPeople(rd, kind, a, lean, d, o); };
 
@@ -191,7 +211,7 @@ export function buildTraffic({ scene, roads, ground, city, W }) {
     }
     parkT -= dt; if (parkT <= 0) { parkT = 0.5; nearParked = parked.near(bike.x, bike.z, 170, tmpP).slice().sort((a, b) => (a.x - bike.x) ** 2 + (a.z - bike.z) ** 2 - (b.x - bike.x) ** 2 - (b.z - bike.z) ** 2).slice(0, 260); }
     for (const k in pools) { const p = pools[k]; for (const set of p.lv) set.n = 0; p.shNear.n = 0; p.shFar.n = 0; } const rd = riderList(); nRiders = 0; if (rd) rd.begin();
-    const eye = cam && cam.position ? cam.position : bike; eyeX = eye.x; eyeZ = eye.z;
+    const eye = cam && cam.position ? cam.position : bike; eyeX = eye.x; eyeZ = eye.z; orgX = Math.round(eyeX / 64) * 64; orgZ = Math.round(eyeZ / 64) * 64; group.position.set(orgX, 0, orgZ);
     for (const c of active) { const two = c.kind === 'scooter' || c.kind === 'motorbike'; put(c.kind, c.x, 0, c.z, c.a, two ? clamp(-c.turn * 0.8, -0.35, 0.35) : 0, c.col, rd, c); }
     for (const p of nearParked) { colr.set(p.c); put(p.kind, p.x, 0, p.z, p.a, p.lean, colr, null, p); } // parked: nobody on them
     for (const k in pools) { const p = pools[k]; for (const set of p.lv) { for (const im of set.meshes) { im.count = set.n; im.visible = set.n > 0; if (set.n) im.instanceMatrix.needsUpdate = true; } if (set.n) set.paint.instanceColor.needsUpdate = true; }
@@ -206,5 +226,7 @@ export function buildTraffic({ scene, roads, ground, city, W }) {
     for (const k in pools) { const p = pools[k]; ['near', 'mid', 'far'].forEach((nm, i) => { const set = p.lv[i]; out[nm] += set.n; if (set.n) for (const im of set.meshes) { out.tris += tri(im) * set.n; out.meshesDrawn++; } }); out.shadowNear += p.shNear.n; out.shadowFar += p.shFar.n; for (const sh of [p.shNear, p.shFar]) if (sh.n) { out.shadowTris += tri(sh.im) * sh.n; out.castersDrawn++; } }
     // riders: how many were listed this frame; their triangles are the people's (as drawn at the last people.update), counted apart
     const rd = riderList(); out.riders = nRiders; out.riderTris = rd ? rd.tris : 0; out.riderShadowTris = rd ? rd.shadowTris : 0; return out; }
-  return { update, hits, events, cars, active, parkedCount: nParked, parkStats, parked, get badLanes() { return badLanes; }, laneOk, edges, get hitCar() { return hitCar; }, get tees() { return nTee; }, group, stats, get nearParked() { return nearParked; }, setPeople(p) { peopleRef = p; } };
+  // everything at once (the old way, and the test pages): a city whose roads are all there from the start
+  if (roads.list.length) { const t = addRoads(roads.list); run(parkSteps(roads.list)); run(settleSteps(roads.list, null, t)); }
+  return { update, hits, events, cars, active, get parkedCount() { return nParked; }, parkStats, parked, get badLanes() { return badLanes; }, laneOk, get edges() { return edges; }, nodes, addRoads, removeRoads, parkSteps, unpark, settleSteps, get hitCar() { return hitCar; }, get tees() { return nTee; }, group, stats, get nearParked() { return nearParked; }, setPeople(p) { peopleRef = p; } };
 }

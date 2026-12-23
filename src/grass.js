@@ -61,8 +61,12 @@ export async function buildGrass({ city, ground, uniforms }) {
 
   // ---- where grass is: the map's grass polygons, by 256 m cell ----
   const { cell, x0, z0 } = city.meta, polys = new Map();
-  for (const [key, layers] of Object.entries(city.cells)) { if (!layers.grass || !layers.grass.length) continue;
-    polys.set(key, layers.grass.map((p) => { const o = Float32Array.from(p.o, (v) => v / 100), h = (p.h || []).map((r) => Float32Array.from(r, (v) => v / 100)); let ax = 1e9, az = 1e9, bx = -1e9, bz = -1e9; for (let i = 0; i < o.length; i += 2) { ax = Math.min(ax, o[i]); bx = Math.max(bx, o[i]); az = Math.min(az, o[i + 1]); bz = Math.max(bz, o[i + 1]); } return { o, h, ax, az, bx, bz }; })); }
+  // the cells of a tile that has arrived (and, with removeCells, of one that has gone): the tufts already worked out are forgotten, since some were made when there was no grass to stand on
+  // only the tufts that stand in those cells are worked out again
+  const forget = (keys) => { if (!keys.size) return; for (const key of [...tiles.keys()]) { const c = key.indexOf(','), tx = +key.slice(0, c), tz = +key.slice(c + 1); if (keys.has(Math.floor(((tx + 0.5) * C.tile - x0) / cell) + ',' + Math.floor(((tz + 0.5) * C.tile - z0) / cell))) tiles.delete(key); } api.pending = true; };
+  const addCells = (cells) => { const ks = new Set(); for (const [key, layers] of Object.entries(cells || {})) { if (!layers.grass || !layers.grass.length) continue; ks.add(key);
+    polys.set(key, layers.grass.map((p) => { const o = Float32Array.from(p.o, (v) => v / 100), h = (p.h || []).map((r) => Float32Array.from(r, (v) => v / 100)); let ax = 1e9, az = 1e9, bx = -1e9, bz = -1e9; for (let i = 0; i < o.length; i += 2) { ax = Math.min(ax, o[i]); bx = Math.max(bx, o[i]); az = Math.min(az, o[i + 1]); bz = Math.max(bz, o[i + 1]); } return { o, h, ax, az, bx, bz }; })); } forget(ks); };
+  const removeCells = (keys) => { const ks = new Set(); for (const k of keys) if (polys.delete(k)) ks.add(k); forget(ks); };
   const pip = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const az = r[i + 1], bz = r[j + 1]; if ((az > z) !== (bz > z) && x < ((r[j] - r[i]) * (z - az)) / (bz - az) + r[i]) c = !c; } return c; };
   const onGrass = (x, z) => { const l = polys.get(Math.floor((x - x0) / cell) + ',' + Math.floor((z - z0) / cell)); if (!l) return false;
     for (const p of l) { if (x < p.ax || x > p.bx || z < p.az || z > p.bz || !pip(p.o, x, z)) continue; let hole = false; for (const h of p.h) if (pip(h, x, z)) { hole = true; break; } if (!hole) return true; } return false; };
@@ -74,7 +78,7 @@ export async function buildGrass({ city, ground, uniforms }) {
     return n ? out.subarray(0, n * 4) : EMPTY; };
 
   const frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), box = new THREE.Box3(), last = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), want = [], sel = [];
-  const api = { chunks: [mesh], mesh, stats: { tufts: 0, tiles: 0, made: 0 }, onGrass,
+  const api = { chunks: [mesh], mesh, stats: { tufts: 0, tiles: 0, made: 0 }, onGrass, addCells, removeCells,
     update(camera) {
       camera.updateMatrixWorld(); if (last.equals(camera.matrixWorld) && !api.pending) return; last.copy(camera.matrixWorld); api.pending = false;
       const cp = camera.position, arr = inst.array; let n = 0, made = 0; api.stats.tiles = 0;
@@ -98,5 +102,6 @@ export async function buildGrass({ city, ground, uniforms }) {
   // steps itself just before the scene is drawn; calling update(camera) from outside as well does no harm
   let cam = null; mesh.onBeforeRender = (r, s, camera) => { if (camera.isPerspectiveCamera) cam = camera; };
   mesh.updateMatrixWorld = function (force) { if (cam && api.auto !== false) api.update(cam); THREE.Mesh.prototype.updateMatrixWorld.call(this, force); };
+  addCells(city.cells);
   return api;
 }

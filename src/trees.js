@@ -1,4 +1,4 @@
-import { THREE, Grid, hash } from './core.js';
+import { THREE, Grid, MultiGrid, hash, run } from './core.js';
 
 // Trees are Poly Haven photo-scanned trees (CC0), cut down for the game by pipeline/trees/convert.mjs into public/trees/:
 // the scanned trunk and main branches, and the crown as cards that each carry a photographed cluster of the scan's own leaves.
@@ -47,7 +47,7 @@ function treeMaterial(t, uniforms) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + WIND + 'attribute vec4 aInst; varying float vKind; varying float vAO; varying vec3 vTint; varying float vFade;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
-          transformed = treeWind( transformed, aAux, instanceMatrix[3].xyz ); vTint = aInst.rgb; vFade = aInst.a;
+          transformed = treeWind( transformed, aAux, ( modelMatrix * vec4( instanceMatrix[3].xyz, 1.0 ) ).xyz ); vTint = aInst.rgb; vFade = aInst.a;
         #else
           vTint = vec3( 1.0 ); vFade = 1.0;
         #endif
@@ -81,7 +81,7 @@ function treeMaterial(t, uniforms) {
     sh.uniforms.uTime = uniforms.uTime; sh.uniforms.uAlpha = { value: t.alpha };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + WIND + 'varying float vKind;').replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
-        transformed = treeWind( transformed, aAux, instanceMatrix[3].xyz );
+        transformed = treeWind( transformed, aAux, ( modelMatrix * vec4( instanceMatrix[3].xyz, 1.0 ) ).xyz );
       #endif
       vKind = aAux.z * 255.0;`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uAlpha; varying float vKind;').replace('#include <map_fragment>', 'diffuseColor.a = vKind < 0.5 ? texture2D( uAlpha, vMapUv ).g : 1.0;');
@@ -162,18 +162,13 @@ function impostorMaterial(species, impC, impA, impN) {
 }
 
 // list: [{ x, y, z, s (scale), vy (extra height factor), yaw, sp (species index), tint: [r, g, b] }]
+// The trees come in sets (one per city tile): each set has its own far pictures, and all of them share the detailed models,
+// which are handed out each frame to the trees nearest the camera whichever set they are in. addSet / removeSet as tiles come and go.
 export function makeTreeSystem(kit, list, uniforms, opt = {}) {
-  const C = Object.assign({}, TREE_LOD, opt), S = kit.species, N = list.length;
-  list = list.slice().sort((a, b) => (Math.floor(a.z / 64) - Math.floor(b.z / 64)) || (Math.floor(a.x / 64) - Math.floor(b.x / 64)));
+  const C = Object.assign({}, TREE_LOD, opt), S = kit.species;
   const root = new THREE.Group(); root.name = 'trees'; root.userData = { x: 0, z: 0, range: 1e9 };
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), SC = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
-  // far pictures: every tree, always there; a tree that is being drawn as a model is switched off in its instance attribute
-  const far = new THREE.InstancedMesh(kit.imp.geo, kit.imp.mat, Math.max(1, N)); far.count = N; far.frustumCulled = false; far.customDepthMaterial = kit.imp.depth; far.castShadow = false; far.receiveShadow = true;
-  const aImp = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, N) * 2), 2); aImp.setUsage(THREE.DynamicDrawUsage); far.geometry = kit.imp.geo.clone(); far.geometry.setAttribute('aImp', aImp);
-  const cells = new Map(), CELL = 32;
-  list.forEach((t, i) => { Q.setFromAxisAngle(UP, t.yaw); P.set(t.x, t.y, t.z); SC.set(t.s, t.s * t.vy, t.s); M.compose(P, Q, SC); far.setMatrixAt(i, M); col.setRGB(t.tint[0], t.tint[1], t.tint[2]); far.setColorAt(i, col); aImp.array[i * 2] = t.sp; aImp.array[i * 2 + 1] = 1;
-    const k = Math.floor(t.x / CELL) + ',' + Math.floor(t.z / CELL); let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(i); });
-  root.add(far);
+  const CELL = 32, sets = [], BITS = 2097152; // a tree is known inside a frame as (its set's place in the list) * BITS + (its place in the set)
   // models: per species and level, filled each frame
   const CAP = [20, 150]; const meshes = S.map((sp) => [0, 1].map((L) => {
     const m = new THREE.InstancedMesh(sp.geo[L], sp.mat, CAP[L]); m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.customDepthMaterial = sp.depth; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -181,70 +176,100 @@ export function makeTreeSystem(kit, list, uniforms, opt = {}) {
     const g = m.geometry; m.userData = { main: 0, all: 0, aInst };
     m.onBeforeShadow = () => { m.count = m.userData.all; g.setDrawRange(g.userData.main, g.userData.shadow); }; m.onAfterShadow = () => { m.count = m.userData.main; g.setDrawRange(0, g.userData.main); };
     m.visible = false; root.add(m); return m; }));
-  const lv = new Uint8Array(N).fill(2), prev = new Uint8Array(N).fill(255), fd = new Float32Array(N).fill(1), stamp = new Int32Array(N), want = new Uint8Array(N), inView = new Uint8Array(N), dist = new Float32Array(N);
-  let active = [], frameNo = 0, lastT = null; const lastCam = new THREE.Vector3(1e9, 0, 0), frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), sphere = new THREE.Sphere(), cand = [];
+  let frameNo = 0, lastT = null; const lastCam = new THREE.Vector3(1e9, 0, 0), frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), sphere = new THREE.Sphere(), cand = [];
   const buckets = S.map(() => [{ a: [], b: [] }, { a: [], b: [] }]);
-  const sys = { root, far, meshes, list, camera: null, force: opt.force ?? -1, stats: { l0: 0, l1: 0, shadowOnly: 0 }, config: C,
+  const byDist = (a, b) => sets[Math.floor(a / BITS)].dist[a % BITS] - sets[Math.floor(b / BITS)].dist[b % BITS];
+  const sys = { root, far: null, meshes, list: null, sets, camera: null, viewRange: 1e9, force: opt.force ?? -1, stats: { l0: 0, l1: 0, shadowOnly: 0 }, config: C,
+    // far pictures for a set of trees: every tree, always there; a tree that is being drawn as a model is switched off in its instance attribute
+    addSet(src) { return run(sys.addSetSteps(src)); },
+    *addSetSteps(src) {
+      const list = src.slice().sort((a, b) => (Math.floor(a.z / 64) - Math.floor(b.z / 64)) || (Math.floor(a.x / 64) - Math.floor(b.x / 64))), N = list.length;
+      const fox = N ? Math.round(list[0].x) : 0, foz = N ? Math.round(list[0].z) : 0; /* the pictures are counted from the first tree of the set (see Geo.build in core.js for why) */
+      const far = new THREE.InstancedMesh(kit.imp.geo, kit.imp.mat, Math.max(1, N)); far.position.set(fox, 0, foz); far.count = N; far.frustumCulled = false; far.customDepthMaterial = kit.imp.depth; far.castShadow = false; far.receiveShadow = true;
+      const aImp = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, N) * 2), 2); aImp.setUsage(THREE.DynamicDrawUsage); far.geometry = kit.imp.geo.clone(); far.geometry.setAttribute('aImp', aImp);
+      const cells = new Map(), bb = [1e9, 1e9, -1e9, -1e9];
+      for (let i = 0; i < N; i++) { const t = list[i]; if ((i & 511) === 511) yield 't1'; Q.setFromAxisAngle(UP, t.yaw); P.set(t.x - fox, t.y, t.z - foz); SC.set(t.s, t.s * t.vy, t.s); M.compose(P, Q, SC); far.setMatrixAt(i, M); col.setRGB(t.tint[0], t.tint[1], t.tint[2]); far.setColorAt(i, col); aImp.array[i * 2] = t.sp; aImp.array[i * 2 + 1] = 1;
+        if (t.x < bb[0]) bb[0] = t.x; if (t.x > bb[2]) bb[2] = t.x; if (t.z < bb[1]) bb[1] = t.z; if (t.z > bb[3]) bb[3] = t.z;
+        const k = Math.floor(t.x / CELL) * 100003 + Math.floor(t.z / CELL); let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(i); }
+      yield 't2'; const T = { list, N, far, aImp, cells, bb, lv: new Uint8Array(N).fill(2), prev: new Uint8Array(N).fill(255), fd: new Float32Array(N).fill(1), stamp: new Int32Array(N), want: new Uint8Array(N), inView: new Uint8Array(N), dist: new Float32Array(N), active: [] };
+      // no update call is needed from outside: the system steps itself just before the scene is drawn
+      far.onBeforeRender = (r, s, camera) => { if (!camera.isPerspectiveCamera) return; const first = !sys.camera; sys.camera = camera; if (first) sys.update(camera); };
+      sets.push(T); root.add(far); if (!sys.far) { sys.far = far; sys.list = list; } return T;
+    },
+    removeSet(T) { const i = sets.indexOf(T); if (i < 0) return; sets.splice(i, 1); root.remove(T.far); T.far.geometry.dispose(); T.far.dispose(); if (sys.far === T.far) { sys.far = sets.length ? sets[0].far : null; sys.list = sets.length ? sets[0].list : null; } },
     update(camera) {
       frameNo++; const t = uniforms.uTime.value, dt = lastT === null ? 0 : Math.max(0, Math.min(0.1, t - lastT)); lastT = t;
       camera.updateMatrixWorld(); const cp = camera.position, snap = cp.distanceTo(lastCam) > 25; lastCam.copy(cp);
       frustum.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       const reach = C.r1 * 1.1; cand.length = 0;
-      if (cp.y < reach + 30) for (let gx = Math.floor((cp.x - reach) / CELL); gx <= Math.floor((cp.x + reach) / CELL); gx++) for (let gz = Math.floor((cp.z - reach) / CELL); gz <= Math.floor((cp.z + reach) / CELL); gz++) { const l = cells.get(gx + ',' + gz); if (!l) continue;
-        for (const i of l) { const tr = list[i], h = S[tr.sp].meta.height * tr.s * tr.vy, d = Math.hypot(tr.x - cp.x, tr.z - cp.z, Math.max(0, cp.y - (tr.y + h))); if (d < reach) { dist[i] = d; cand.push(i); } } }
-      cand.sort((a, b) => dist[a] - dist[b]);
+      for (let si = 0; si < sets.length; si++) { const T = sets[si], bb = T.bb, vr = sys.viewRange;
+        // a whole set beyond the view draws nothing at all
+        T.far.visible = T.N > 0 && !(cp.x + vr < bb[0] || cp.x - vr > bb[2] || cp.z + vr < bb[1] || cp.z - vr > bb[3]);
+        if (cp.y >= reach + 30 || cp.x + reach < bb[0] || cp.x - reach > bb[2] || cp.z + reach < bb[1] || cp.z - reach > bb[3]) continue; const list = T.list, dist = T.dist;
+        for (let gx = Math.floor((cp.x - reach) / CELL); gx <= Math.floor((cp.x + reach) / CELL); gx++) for (let gz = Math.floor((cp.z - reach) / CELL); gz <= Math.floor((cp.z + reach) / CELL); gz++) { const l = T.cells.get(gx * 100003 + gz); if (!l) continue;
+          for (const i of l) { const tr = list[i], h = S[tr.sp].meta.height * tr.s * tr.vy, d = Math.hypot(tr.x - cp.x, tr.z - cp.z, Math.max(0, cp.y - (tr.y + h))); if (d < reach) { dist[i] = d; cand.push(si * BITS + i); } } } }
+      cand.sort(byDist);
       let n0 = 0, t0 = 0, t1 = 0, nS = 0; const st = sys.stats; st.l0 = st.l1 = st.shadowOnly = 0;
-      for (const i of cand) { const tr = list[i], sp = S[tr.sp], m = sp.meta, d = dist[i], cur = lv[i]; stamp[i] = frameNo;
-        sphere.center.set(tr.x, tr.y + m.height * tr.s * 0.5, tr.z); sphere.radius = Math.max(m.reach, m.height * 0.5) * tr.s * 1.15 + 2; const inF = frustum.intersectsSphere(sphere); inView[i] = inF ? 1 : 0;
+      for (const code of cand) { const T = sets[Math.floor(code / BITS)], i = code % BITS, tr = T.list[i], sp = S[tr.sp], m = sp.meta, d = T.dist[i], cur = T.lv[i]; T.stamp[i] = frameNo;
+        sphere.center.set(tr.x, tr.y + m.height * tr.s * 0.5, tr.z); sphere.radius = Math.max(m.reach, m.height * 0.5) * tr.s * 1.15 + 2; const inF = frustum.intersectsSphere(sphere); T.inView[i] = inF ? 1 : 0;
         let w = 2;
         if (sys.force >= 0) w = d < C.r1 ? sys.force : 2;
         else if (inF && d < (cur === 0 ? C.r0 * 1.1 : C.r0) && n0 < C.max0 && t0 + sp.tris[0] <= C.tri0) { w = 0; n0++; t0 += sp.tris[0]; }
         else if (inF && d < (cur <= 1 ? C.r1 * 1.08 : C.r1) && t1 + sp.tris[1] <= C.tri1) { w = 1; t1 += sp.tris[1]; }
         else if (d < C.shadowNear && nS < C.maxShadowOnly) { w = 1; nS++; }
-        want[i] = w; if (lv[i] === 2 && prev[i] === 255 && w !== 2) active.push(i); }
+        T.want[i] = w; if (T.lv[i] === 2 && T.prev[i] === 255 && w !== 2) T.active.push(i); }
       // step every tree that is, or was just, a model
       for (const b of buckets) for (const l of b) { l.a.length = 0; l.b.length = 0; }
-      let lo = N, hi = -1; const keep = [];
-      for (const i of active) { const w = stamp[i] === frameNo ? want[i] : 2, away = stamp[i] !== frameNo;
-        if (prev[i] === 255) { if (w !== lv[i]) { if (snap || away) lv[i] = w; else { prev[i] = lv[i]; lv[i] = w; fd[i] = 0; } } }
-        else { fd[i] += dt / C.fade; if (fd[i] >= 1 || snap || away) { prev[i] = 255; fd[i] = 1; if (snap || away) lv[i] = w; } }
-        const tr = list[i], tin = prev[i] !== 255, vis = away ? 0 : inView[i];
-        if (lv[i] < 2) { (vis ? buckets[tr.sp][lv[i]].a : buckets[tr.sp][lv[i]].b).push(i, tin ? fd[i] : 1); if (lv[i] === 0) st.l0++; else if (vis) st.l1++; else st.shadowOnly++; }
-        if (tin && prev[i] < 2) (vis ? buckets[tr.sp][prev[i]].a : buckets[tr.sp][prev[i]].b).push(i, -(1 - fd[i]));
-        const f = lv[i] === 2 ? (tin ? Math.max(fd[i], 0.001) : 1) : (tin && prev[i] === 2 ? -Math.max(1 - fd[i], 0.001) : 0);
-        if (aImp.array[i * 2 + 1] !== f) { aImp.array[i * 2 + 1] = f; if (i < lo) lo = i; if (i > hi) hi = i; }
-        if (lv[i] !== 2 || prev[i] !== 255) keep.push(i); }
-      active = keep; if (hi >= lo) { aImp.addUpdateRange(lo * 2, (hi - lo + 1) * 2); aImp.needsUpdate = true; }
-      S.forEach((sp, si) => [0, 1].forEach((L) => { const m = meshes[si][L], b = buckets[si][L], a = m.userData.aInst.array; let n = 0;
-        for (const src of [b.a, b.b]) for (let q = 0; q < src.length && n < CAP[L]; q += 2, n++) { const i = src[q], tr = list[i]; Q.setFromAxisAngle(UP, tr.yaw); P.set(tr.x, tr.y, tr.z); SC.set(tr.s, tr.s * tr.vy, tr.s); M.compose(P, Q, SC); m.setMatrixAt(n, M); a[n * 4] = tr.tint[0]; a[n * 4 + 1] = tr.tint[1]; a[n * 4 + 2] = tr.tint[2]; a[n * 4 + 3] = src[q + 1]; }
-        m.userData.main = Math.min(b.a.length / 2, CAP[L]); m.userData.all = n; m.count = m.userData.main; m.visible = n > 0; if (n) { m.instanceMatrix.needsUpdate = true; m.userData.aInst.needsUpdate = true; } }));
-      // from high up the pictures are all there is, so they cast the shadows
-      far.castShadow = cp.y > 45;
+      for (const T of sets) { if (!T.active.length) continue; const { lv, prev, fd, stamp, want, inView, list, aImp } = T; let lo = T.N, hi = -1; const keep = [];
+        for (const i of T.active) { const w = stamp[i] === frameNo ? want[i] : 2, away = stamp[i] !== frameNo;
+          if (prev[i] === 255) { if (w !== lv[i]) { if (snap || away) lv[i] = w; else { prev[i] = lv[i]; lv[i] = w; fd[i] = 0; } } }
+          else { fd[i] += dt / C.fade; if (fd[i] >= 1 || snap || away) { prev[i] = 255; fd[i] = 1; if (snap || away) lv[i] = w; } }
+          const tr = list[i], tin = prev[i] !== 255, vis = away ? 0 : inView[i];
+          if (lv[i] < 2) { (vis ? buckets[tr.sp][lv[i]].a : buckets[tr.sp][lv[i]].b).push(T, i, tin ? fd[i] : 1); if (lv[i] === 0) st.l0++; else if (vis) st.l1++; else st.shadowOnly++; }
+          if (tin && prev[i] < 2) (vis ? buckets[tr.sp][prev[i]].a : buckets[tr.sp][prev[i]].b).push(T, i, -(1 - fd[i]));
+          const f = lv[i] === 2 ? (tin ? Math.max(fd[i], 0.001) : 1) : (tin && prev[i] === 2 ? -Math.max(1 - fd[i], 0.001) : 0);
+          if (aImp.array[i * 2 + 1] !== f) { aImp.array[i * 2 + 1] = f; if (i < lo) lo = i; if (i > hi) hi = i; }
+          if (lv[i] !== 2 || prev[i] !== 255) keep.push(i); }
+        T.active = keep; if (hi >= lo) { aImp.addUpdateRange(lo * 2, (hi - lo + 1) * 2); aImp.needsUpdate = true; }
+        // from high up the pictures are all there is, so they cast the shadows
+        T.far.castShadow = cp.y > 45; }
+      const mox = Math.round(cp.x / 64) * 64, moz = Math.round(cp.z / 64) * 64; /* the models are counted from a spot near the eye */
+      S.forEach((sp, si) => [0, 1].forEach((L) => { const m = meshes[si][L], b = buckets[si][L], a = m.userData.aInst.array; let n = 0; m.position.set(mox, 0, moz);
+        for (const src of [b.a, b.b]) for (let q = 0; q < src.length && n < CAP[L]; q += 3, n++) { const tr = src[q].list[src[q + 1]]; Q.setFromAxisAngle(UP, tr.yaw); P.set(tr.x - mox, tr.y, tr.z - moz); SC.set(tr.s, tr.s * tr.vy, tr.s); M.compose(P, Q, SC); m.setMatrixAt(n, M); a[n * 4] = tr.tint[0]; a[n * 4 + 1] = tr.tint[1]; a[n * 4 + 2] = tr.tint[2]; a[n * 4 + 3] = src[q + 2]; }
+        m.userData.main = Math.min(b.a.length / 3, CAP[L]); m.userData.all = n; m.count = m.userData.main; m.visible = n > 0; if (n) { m.instanceMatrix.needsUpdate = true; m.userData.aInst.needsUpdate = true; } }));
     } };
-  // no update call is needed from outside: the system steps itself just before the scene is drawn
-  far.onBeforeRender = (r, s, camera) => { if (!camera.isPerspectiveCamera) return; const first = !sys.camera; sys.camera = camera; if (first) sys.update(camera); };
   root.updateMatrixWorld = function (force) { if (sys.camera && sys.auto !== false) sys.update(sys.camera); THREE.Group.prototype.updateMatrixWorld.call(this, force); };
+  if (list && list.length) sys.addSet(list);
   return sys;
 }
 
-export async function buildTrees(city, uniforms) {
+// The trees of the whole city, a tile at a time: addTile(city) plants one tile's trees, removeTile() takes them away again.
+// `grid` is every trunk there is at the moment (what the ride bumps into).
+export async function makeTreeField(uniforms) {
   const kit = await loadTreeKit(uniforms); const ids = kit.species.map((s) => s.meta.id), id = (n) => Math.max(0, ids.indexOf(n));
   const JAC = id('jacaranda'), I1 = id('island1'), I2 = id('island2'), SM = id('small2');
-  // is the tree on a footpath beside a street? those take the upright and the tall kinds, not the low spreading ones
-  const rg = new Map(), RC = 48; for (const r of city.roads) { if (r.k > 3) continue; const p = r.p; for (let i = 0; i + 3 < p.length; i += 2) { const ax = p[i] / 100, az = p[i + 1] / 100, bx = p[i + 2] / 100, bz = p[i + 3] / 100; const pad = r.w / 2 + 3.5;
-    for (let gx = Math.floor((Math.min(ax, bx) - pad) / RC); gx <= Math.floor((Math.max(ax, bx) + pad) / RC); gx++) for (let gz = Math.floor((Math.min(az, bz) - pad) / RC); gz <= Math.floor((Math.max(az, bz) + pad) / RC); gz++) { const k = gx + ',' + gz; let l = rg.get(k); if (!l) rg.set(k, (l = [])); l.push(ax, az, bx, bz, pad); } } }
-  const nearRoad = (x, z) => { const l = rg.get(Math.floor(x / RC) + ',' + Math.floor(z / RC)); if (!l) return false; for (let i = 0; i < l.length; i += 5) { const ax = l[i], az = l[i + 1], dx = l[i + 2] - ax, dz = l[i + 3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < l[i + 4]) return true; } return false; };
-  const T = city.trees, list = [], grid = new Grid(16);
-  for (let i = 0; i < T.length; i += 4) {
-    const x = T[i] / 100, z = T[i + 1] / 100, size = T[i + 2] / 100, n = i / 4, h1 = hash(n * 7 + 3), h2 = hash(n * 13 + 5), h3 = hash(n * 29 + 11), street = nearRoad(x, z);
-    const sp = street ? (h1 < 0.6 ? SM : JAC) : (h1 < 0.3 ? JAC : h1 < 0.56 ? I1 : h1 < 0.78 ? I2 : SM);
-    // the record's size (0.65 to 1.5) becomes a gentler spread of heights; street trees stay a little smaller so the trunk fits the footpath
-    let s = 0.8 + (size - 0.65) * 0.47; if (street && sp !== SM) s *= 0.78;
-    const v = 0.86 + h2 * 0.2, hue = h3 - 0.5, m = kit.species[sp].meta;
-    list.push({ x, y: 0.13, z, s, vy: 0.94 + hash(n * 3 + 1) * 0.14, yaw: hash(n * 5 + 2) * 6.2832, sp, tint: [v * (1 + hue * 0.16), v, v * (1 - hue * 0.22)] });
-    // what the bicycle bumps into is the foot of the trunk; a trunk that leans out of a 0.5 m guard says so with a radius over 0.42
-    let r = m.footR * s; if (m.trunkR * s > 0.47 && r <= 0.42) r = 0.43; grid.add({ x, z, r }, x - r - 0.3, z - r - 0.3, x + r + 0.3, z + r + 0.3);
+  const sys = makeTreeSystem(kit, null, uniforms), all = new MultiGrid(16); let count = 0;
+  function* tileSteps(city) {
+    // is the tree on a footpath beside a street? those take the upright and the tall kinds, not the low spreading ones
+    const rg = new Map(), RC = 48; for (const r of city.roads) { if (r.k > 3) continue; const p = r.p; for (let i = 0; i + 3 < p.length; i += 2) { const ax = p[i] / 100, az = p[i + 1] / 100, bx = p[i + 2] / 100, bz = p[i + 3] / 100; const pad = r.w / 2 + 3.5;
+      for (let gx = Math.floor((Math.min(ax, bx) - pad) / RC); gx <= Math.floor((Math.max(ax, bx) + pad) / RC); gx++) for (let gz = Math.floor((Math.min(az, bz) - pad) / RC); gz <= Math.floor((Math.max(az, bz) + pad) / RC); gz++) { const k = gx * 100003 + gz; let l = rg.get(k); if (!l) rg.set(k, (l = [])); l.push(ax, az, bx, bz, pad); } } }
+    const nearRoad = (x, z) => { const l = rg.get(Math.floor(x / RC) * 100003 + Math.floor(z / RC)); if (!l) return false; for (let i = 0; i < l.length; i += 5) { const ax = l[i], az = l[i + 1], dx = l[i + 2] - ax, dz = l[i + 3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < l[i + 4]) return true; } return false; };
+    yield 't3'; const T = city.trees, list = [], grid = new Grid(16);
+    for (let i = 0; i < T.length; i += 4) {
+      if ((i & 1023) === 0) yield 't4';
+      const x = T[i] / 100, z = T[i + 1] / 100, size = T[i + 2] / 100, n = i / 4, h1 = hash(n * 7 + 3), h2 = hash(n * 13 + 5), h3 = hash(n * 29 + 11), street = nearRoad(x, z);
+      const sp = street ? (h1 < 0.6 ? SM : JAC) : (h1 < 0.3 ? JAC : h1 < 0.56 ? I1 : h1 < 0.78 ? I2 : SM);
+      // the record's size (0.65 to 1.5) becomes a gentler spread of heights; street trees stay a little smaller so the trunk fits the footpath
+      let s = 0.8 + (size - 0.65) * 0.47; if (street && sp !== SM) s *= 0.78;
+      const v = 0.86 + h2 * 0.2, hue = h3 - 0.5, m = kit.species[sp].meta;
+      list.push({ x, y: 0.13, z, s, vy: 0.94 + hash(n * 3 + 1) * 0.14, yaw: hash(n * 5 + 2) * 6.2832, sp, tint: [v * (1 + hue * 0.16), v, v * (1 - hue * 0.22)] });
+      // what the bicycle bumps into is the foot of the trunk; a trunk that leans out of a 0.5 m guard says so with a radius over 0.42
+      let r = m.footR * s; if (m.trunkR * s > 0.47 && r <= 0.42) r = 0.43; grid.add({ x, z, r }, x - r - 0.3, z - r - 0.3, x + r + 0.3, z + r + 0.3);
+    }
+    yield 't5'; const set = yield* sys.addSetSteps(list); all.attach(grid); count += list.length; return { set, grid, count: list.length };
   }
-  const sys = makeTreeSystem(kit, list, uniforms);
-  return { chunks: [sys.root], grid, count: list.length, system: sys, uniforms, update: (camera) => sys.update(camera) };
+  return { chunks: [sys.root], grid: all, system: sys, uniforms, kit, get count() { return count; }, update: (camera) => sys.update(camera), tileSteps, addTile: (city) => run(tileSteps(city)),
+    removeTile(h) { sys.removeSet(h.set); all.detach(h.grid); count -= h.count; } };
 }
+// all of one city's trees at once (the old way, and the test pages)
+export async function buildTrees(city, uniforms) { const f = await makeTreeField(uniforms), h = f.addTile(city); return { chunks: f.chunks, grid: h.grid, count: h.count, system: f.system, uniforms, update: f.update }; }

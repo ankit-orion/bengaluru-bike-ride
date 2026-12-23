@@ -1,4 +1,4 @@
-import { THREE, rng } from './core.js';
+import { THREE, rng, KEEP } from './core.js';
 
 // ---------------------------------------------------------------------------------------------
 // Rooms seen through glass. Every room is three square pictures in one stack:
@@ -118,7 +118,7 @@ function makePartMaterial(tex) {
   return m;
 }
 
-const SUB = 128;
+const SUB = 128; let SHARED = null;
 export class Parts {
   constructor() { this.cells = new Map(); this.count = 0; }
   _cell(x, z) { const k = Math.floor(x / SUB) + ',' + Math.floor(z / SUB); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { k, solid: [], light: [], pipe: [] })); return c; }
@@ -127,19 +127,20 @@ export class Parts {
   box(x, y, z, w, h, d, nx, nz, tile, colr, tilt = 0, shadow = true) { (shadow ? this._cell(x, z).solid : this._cell(x, z).light).push(x, y, z, w, h, d, nx, nz, tile, colr[0], colr[1], colr[2], tilt); this.count++; }
   // an upright pipe from y0 to y1
   pipe(x, z, y0, y1, rad, colr) { this._cell(x, z).pipe.push(x, y0, z, y1, rad, colr[0], colr[1], colr[2]); this.count++; }
-  build(range = 210) {
-    const tex = makePartTextures(), mat = makePartMaterial(tex), pmat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.05 });
-    const boxGeo = new THREE.BoxGeometry(1, 1, 1), pipeGeo = new THREE.CylinderGeometry(1, 1, 1, 7, 1, true); const out = []; const M = new THREE.Matrix4(), e = M.elements, colr = new THREE.Color(); let tris = 0;
-    for (const c of this.cells.values()) {
-      const [gx, gz] = c.k.split(',').map(Number); const ox = (gx + 0.5) * SUB, oz = (gz + 0.5) * SUB; const lod = new THREE.LOD(); lod.position.set(ox, 0, oz); const grp = new THREE.Group(); grp.position.set(-ox, 0, -oz);
+  build(range = 210) { let r; const g = this.buildSteps(range); while (!(r = g.next()).done); return r.value; }
+  *buildSteps(range = 210) {
+    if (!SHARED) { const tex = makePartTextures(); SHARED = { mat: makePartMaterial(tex), pmat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.05 }), boxGeo: new THREE.BoxGeometry(1, 1, 1), pipeGeo: new THREE.CylinderGeometry(1, 1, 1, 7, 1, true) }; KEEP.add(SHARED.pipeGeo); } /* one set of materials and shapes for every tile */
+    const { mat, pmat, boxGeo, pipeGeo } = SHARED; const out = []; const M = new THREE.Matrix4(), e = M.elements, colr = new THREE.Color(); let tris = 0;
+    for (const c of this.cells.values()) { yield 'f1';
+      const [gx, gz] = c.k.split(',').map(Number); const ox = (gx + 0.5) * SUB, oz = (gz + 0.5) * SUB; const lod = new THREE.LOD(); lod.position.set(ox, 0, oz); const grp = new THREE.Group(); /* each fitting is stored from (ox, oz), the middle of its square */
       for (const [list, shadow] of [[c.solid, true], [c.light, false]]) { const n = list.length / 13; if (!n) continue; const mesh = new THREE.InstancedMesh(boxGeo, mat, n); const tl = new Float32Array(n);
         for (let i = 0; i < n; i++) { const o = i * 13, x = list[o], y = list[o + 1], z = list[o + 2], w = list[o + 3], h = list[o + 4], d = list[o + 5], nx = list[o + 6], nz = list[o + 7], tilt = list[o + 12], ct = Math.cos(tilt), st = Math.sin(tilt);
           // columns: along the wall, up (leaned), out (leaned)
-          e[0] = nz * w; e[1] = 0; e[2] = -nx * w; e[3] = 0; e[4] = nx * st * h; e[5] = ct * h; e[6] = nz * st * h; e[7] = 0; e[8] = nx * ct * d; e[9] = -st * d; e[10] = nz * ct * d; e[11] = 0; e[12] = x; e[13] = y; e[14] = z; e[15] = 1;
+          e[0] = nz * w; e[1] = 0; e[2] = -nx * w; e[3] = 0; e[4] = nx * st * h; e[5] = ct * h; e[6] = nz * st * h; e[7] = 0; e[8] = nx * ct * d; e[9] = -st * d; e[10] = nz * ct * d; e[11] = 0; e[12] = x - ox; e[13] = y; e[14] = z - oz; e[15] = 1;
           mesh.setMatrixAt(i, M); mesh.setColorAt(i, colr.setRGB(list[o + 9], list[o + 10], list[o + 11])); tl[i] = list[o + 8]; }
         mesh.geometry = boxGeo.clone(); mesh.geometry.setAttribute('ptile', new THREE.InstancedBufferAttribute(tl, 1)); mesh.castShadow = shadow; mesh.receiveShadow = true; mesh.computeBoundingSphere(); grp.add(mesh); tris += n * 12; }
       { const list = c.pipe, n = list.length / 8; if (n) { const mesh = new THREE.InstancedMesh(pipeGeo, pmat, n);
-        for (let i = 0; i < n; i++) { const o = i * 8, rad = list[o + 4], h = list[o + 3] - list[o + 1]; M.makeScale(rad, h, rad); M.setPosition(list[o], list[o + 1] + h / 2, list[o + 2]); mesh.setMatrixAt(i, M); mesh.setColorAt(i, colr.setRGB(list[o + 5], list[o + 6], list[o + 7])); }
+        for (let i = 0; i < n; i++) { const o = i * 8, rad = list[o + 4], h = list[o + 3] - list[o + 1]; M.makeScale(rad, h, rad); M.setPosition(list[o] - ox, list[o + 1] + h / 2, list[o + 2] - oz); mesh.setMatrixAt(i, M); mesh.setColorAt(i, colr.setRGB(list[o + 5], list[o + 6], list[o + 7])); }
         mesh.receiveShadow = true; mesh.computeBoundingSphere(); grp.add(mesh); tris += n * 14; } }
       lod.addLevel(grp, 0); lod.addLevel(new THREE.Object3D(), range); lod.userData = { x: ox, z: oz, range }; lod.updateMatrixWorld(true); out.push(lod);
     }

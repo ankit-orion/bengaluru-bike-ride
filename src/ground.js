@@ -1,16 +1,28 @@
 import earcut from 'earcut';
-import { THREE, Geo, pip } from './core.js';
+import { THREE, Geo, pip, run } from './core.js';
 
 export const KERB = 0.15, WATER_Y = -0.3; /* above the far ground plane at -0.4 */ // water lies in a basin below the ground round it, with a stone bank down to it
 const LEVEL = { road: 0, sett: 0.012, walk: 0.15, apron: 0.15, grass: 0.15, earth: 0.15, pitch: 0.15, base: 0.15, water: WATER_Y };
 
-export function buildGround(city, mats, roads) {
-  const { cell, x0, z0 } = city.meta; const chunks = []; const roadPolys = new Map(), waterPolys = new Map();
+// what the ground answers for the whole city, whichever tiles are there: the tiles put their road and water outlines into these two maps
+export function makeGroundStore(meta) {
+  const { cell, x0, z0 } = meta, roadPolys = new Map(), waterPolys = new Map();
+  const onRoad = (x, z) => { const k = Math.floor((x - x0) / cell) + ',' + Math.floor((z - z0) / cell); const l = roadPolys.get(k); if (!l) return false; for (const p of l) { if (!pip(p.o, x, z)) continue; let inHole = false; for (const h of p.h) if (pip(h, x, z)) { inHole = true; break; } if (!inHole) return true; } return false; };
+  // is this point over open water? (a road or a bridge over it counts as road)
+  const inWater = (x, z) => { const k = Math.floor((x - x0) / cell) + ',' + Math.floor((z - z0) / cell); const l = waterPolys.get(k); if (!l) return false; for (const p of l) { if (!pip(p.o, x, z)) continue; let inHole = false; for (const h of p.h) if (pip(h, x, z)) { inHole = true; break; } if (!inHole) return !onRoad(x, z); } return false; };
+  return { roadPolys, waterPolys, onRoad, inWater, forget(keys) { for (const k of keys) { roadPolys.delete(k); waterPolys.delete(k); } } };
+}
+export function buildGround(city, mats, roads, store) { return run(groundSteps(city, mats, roads, store)); }
+// the same, a cell at a time: yields after each cell so that a tile can be laid over many frames
+export function* groundSteps(city, mats, roads, store = makeGroundStore(city.meta)) {
+  const { cell, x0, z0 } = city.meta; const chunks = []; const roadPolys = store.roadPolys, waterPolys = store.waterPolys, keys = []; let ne = 0;
   for (const [key, layers] of Object.entries(city.cells)) {
+    yield 'g1'; keys.push(key);
     const [cx, cz] = key.split(',').map(Number); const group = new THREE.Group(); const ex0 = x0 + cx * cell, ez0 = z0 + cz * cell, ex1 = ex0 + cell, ez1 = ez0 + cell;
-    for (const [name, polys] of Object.entries(layers)) {
-      const g = new Geo({ position: 3, normal: 3, uv: 2 }); const y = LEVEL[name];
-      for (const poly of polys) {
+    const gx = ex0 + cell / 2, gz = ez0 + cell / 2; group.position.set(gx, 0, gz); /* the cell's shapes are stored from its own middle (see Geo.build) */
+    for (const [name, polys] of Object.entries(layers)) { yield 'g2';
+      const g = new Geo({ position: 3, normal: 3, uv: 2 }); const y = LEVEL[name]; let np = 0;
+      for (const poly of polys) { if ((np += poly.o.length) > 4000) { np = 0; yield 'g3'; }
         const flat = [], holes = []; for (let i = 0; i < poly.o.length; i++) flat.push(poly.o[i] / 100);
         for (const h of poly.h) { holes.push(flat.length / 2); for (let i = 0; i < h.length; i++) flat.push(h[i] / 100); }
         const tris = earcut(flat, holes.length ? holes : null, 2); const base = g.count;
@@ -19,14 +31,14 @@ export function buildGround(city, mats, roads) {
           const up = (flat[b * 2 + 1] - flat[a * 2 + 1]) * (flat[c * 2] - flat[a * 2]) - (flat[b * 2] - flat[a * 2]) * (flat[c * 2 + 1] - flat[a * 2 + 1]);
           if (up >= 0) g.tri(base + a, base + b, base + c); else g.tri(base + a, base + c, base + b); }
       }
-      if (g.empty) continue; const m = new THREE.Mesh(g.build(), mats[name]); m.receiveShadow = true; if (name === 'sett') m.renderOrder = 1; group.add(m);
+      if (g.empty) continue; const m = new THREE.Mesh(g.build(gx, gz), mats[name]); m.receiveShadow = true; if (name === 'sett') m.renderOrder = 1; group.add(m);
       if (name === 'water') {
         // remember where the water is, and build the bank: a stone wall from the ground down under the surface, dry above and dark and wet near the water
         const keep = polys.map((p) => ({ o: Float32Array.from(p.o, (v) => v / 100), h: p.h.map((h) => Float32Array.from(h, (v) => v / 100)) })); waterPolys.set(key, keep);
         const bg = new Geo({ position: 3, normal: 3, uv: 2, color: 3 }), eps = 0.02, DRY = [0.6, 0.58, 0.53], DAMP = [0.34, 0.35, 0.31], WET = [0.16, 0.19, 0.17], TOP = [0.72, 0.7, 0.66];
         const atEdge = (ax, az, bx, bz) => (Math.abs(ax - bx) < eps && (Math.abs(ax - ex0) < eps || Math.abs(ax - ex1) < eps)) || (Math.abs(az - bz) < eps && (Math.abs(az - ez0) < eps || Math.abs(az - ez1) < eps));
         const wet = (p, x, z) => { if (!pip(p.o, x, z)) return false; for (const h of p.h) if (pip(h, x, z)) return false; return true; };
-        for (const p of keep) for (const ring of [p.o, ...p.h]) { let run = 0;
+        for (const p of keep) for (const ring of [p.o, ...p.h]) { if ((ne += ring.length) > 500) { ne = 0; yield 'g5'; } let run = 0;
           for (let i = 0, n = ring.length; i < n; i += 2) { const ax = ring[i], az = ring[i + 1], bx = ring[(i + 2) % n], bz = ring[(i + 3) % n]; const L = Math.hypot(bx - ax, bz - az); if (L < 0.02 || atEdge(ax, az, bx, bz)) { run += L; continue; }
             let nx = (bz - az) / L, nz = -(bx - ax) / L; if (!wet(p, (ax + bx) / 2 + nx * 0.06, (az + bz) / 2 + nz * 0.06)) { nx = -nx; nz = -nz; } // (nx, nz): out over the water
             const u0 = run / 1.4, u1 = (run + L) / 1.4, lean = 0.22; // the wall leans back a little as a pitched bank does
@@ -36,14 +48,14 @@ export function buildGround(city, mats, roads) {
             // a coping stone along the top edge, on the land side
             const c0 = bg.v({ position: [ax, KERB + 0.035, az], normal: [0, 1, 0], uv: [u0, 0], color: TOP }), c1 = bg.v({ position: [bx, KERB + 0.035, bz], normal: [0, 1, 0], uv: [u1, 0], color: TOP }), c2 = bg.v({ position: [bx - nx * 0.3, KERB + 0.035, bz - nz * 0.3], normal: [0, 1, 0], uv: [u1, 0.22], color: TOP }), c3 = bg.v({ position: [ax - nx * 0.3, KERB + 0.035, az - nz * 0.3], normal: [0, 1, 0], uv: [u0, 0.22], color: TOP });
             bg.quad(c0, c1, c2, c3); run += L; } }
-        if (!bg.empty) { const bm = new THREE.Mesh(bg.build(), mats.kerb); bm.receiveShadow = true; group.add(bm); }
+        if (!bg.empty) { const bm = new THREE.Mesh(bg.build(gx, gz), mats.kerb); bm.receiveShadow = true; group.add(bm); }
       }
-      if (name === 'road') {
+      if (name === 'road') { yield 'g4';
         // remember the carriageway for "am I on the road" tests, and raise kerbs along its edge
         const keep = polys.map((p) => ({ o: Float32Array.from(p.o, (v) => v / 100), h: p.h.map((h) => Float32Array.from(h, (v) => v / 100)) })); roadPolys.set(key, keep);
         const kg = new Geo({ position: 3, normal: 3, uv: 2, color: 3 }); const eps = 0.02;
         const onEdge = (ax, az, bx, bz) => (Math.abs(ax - bx) < eps && (Math.abs(ax - ex0) < eps || Math.abs(ax - ex1) < eps)) || (Math.abs(az - bz) < eps && (Math.abs(az - ez0) < eps || Math.abs(az - ez1) < eps));
-        for (const p of keep) for (const ring of [p.o, ...p.h]) { let run = 0;
+        for (const p of keep) for (const ring of [p.o, ...p.h]) { if ((ne += ring.length) > 500) { ne = 0; yield 'g5'; } let run = 0;
           for (let i = 0, n = ring.length; i < n; i += 2) { const ax = ring[i], az = ring[i + 1], bx = ring[(i + 2) % n], bz = ring[(i + 3) % n]; if (onEdge(ax, az, bx, bz)) continue; const L = Math.hypot(bx - ax, bz - az); if (L < 0.02) continue;
             const nr = roads.nearest((ax + bx) / 2, (az + bz) / 2, 14, (r) => r.k <= 5); const main = nr && nr.r.k <= 1; const nx = (bz - az) / L, nz = -(bx - ax) / L;
             const pieces = Math.max(1, Math.round(L / 1.2));
@@ -56,13 +68,10 @@ export function buildGround(city, mats, roads) {
               kg.quad(e, f, g2, h2); }
             run += pieces; }
         }
-        if (!kg.empty) { const km = new THREE.Mesh(kg.build(), mats.kerb); km.receiveShadow = true; group.add(km); }
+        if (!kg.empty) { const km = new THREE.Mesh(kg.build(gx, gz), mats.kerb); km.receiveShadow = true; group.add(km); }
       }
     }
-    group.userData = { cx, cz, x: ex0 + cell / 2, z: ez0 + cell / 2 }; chunks.push(group);
+    group.userData = { cx, cz, x: gx, z: gz }; chunks.push(group);
   }
-  const onRoad = (x, z) => { const k = Math.floor((x - x0) / cell) + ',' + Math.floor((z - z0) / cell); const l = roadPolys.get(k); if (!l) return false; for (const p of l) { if (!pip(p.o, x, z)) continue; let inHole = false; for (const h of p.h) if (pip(h, x, z)) { inHole = true; break; } if (!inHole) return true; } return false; };
-  // is this point over open water? (a road or a bridge over it counts as road)
-  const inWater = (x, z) => { const k = Math.floor((x - x0) / cell) + ',' + Math.floor((z - z0) / cell); const l = waterPolys.get(k); if (!l) return false; for (const p of l) { if (!pip(p.o, x, z)) continue; let inHole = false; for (const h of p.h) if (pip(h, x, z)) { inHole = true; break; } if (!inHole) return !onRoad(x, z); } return false; };
-  return { chunks, onRoad, inWater };
+  return { chunks, keys, onRoad: store.onRoad, inWater: store.inWater, store };
 }

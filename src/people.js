@@ -211,17 +211,18 @@ export async function loadCrowd({ scene, uniforms }) {
     crowd.count++; return li;
   };
   const crowd = {
-    group, avatars, count: 0, shadows: true, fx: FX.value, suited: avatars.find((a) => a.meta.suit) || null, // suited: the avatar that has the riding gear
-    begin() { crowd.count = 0; for (const av of avatars) { for (const l of av.lods) l.n = 0; av.shadow.n = 0; } },
+    group, avatars, count: 0, ox: 0, oz: 0, shadows: true, fx: FX.value, suited: avatars.find((a) => a.meta.suit) || null, // suited: the avatar that has the riding gear
+    // ox, oz: where the people are counted from this frame, a spot near the rider (see Geo.build in core.js for why)
+    begin(ox = 0, oz = 0) { crowd.ox = ox; crowd.oz = oz; group.position.set(ox, 0, oz); crowd.count = 0; for (const av of avatars) { for (const l of av.lods) l.n = 0; av.shadow.n = 0; } },
     // dist: metres from the eye, which picks the level of detail. phase is in seconds of the clip.
     add(av, clip, x, y, z, angle, scale, wide, phase, rate, dist, tint = 0) {
-      Q.setFromAxisAngle(UP, angle); P.set(x, y, z); S.set(scale * wide, scale, scale); M.compose(P, Q, S); return put(av, clip, phase, rate, dist, tint, 0, 0, dist < SHADOW_R) >= 0;
+      Q.setFromAxisAngle(UP, angle); P.set(x - crowd.ox, y, z - crowd.oz); S.set(scale * wide, scale, scale); M.compose(P, Q, S); return put(av, clip, phase, rate, dist, tint, 0, 0, dist < SHADOW_R) >= 0;
     },
     // Someone sitting on or in a vehicle. (x, y, z) is the seat point in the world (the top of the cushion under them), lean the
     // vehicle's roll about its direction of travel. The clip is one of the model's seated ones; the model's own seated size is applied.
     // Returns the level of detail used, or -1 when nothing was drawn.
     seat(av, clip, x, y, z, angle, lean, scale, phase, dist, tint = 0, helm = 0, minLod = 0, shadow = true) {
-      Q.setFromAxisAngle(UP, angle); if (lean) Q.multiply(QL.setFromAxisAngle(FW, lean)); const s = scale * (av.meta.seat ? av.meta.seat.scale : 0.92) * (clip.size || 1); /* clip.size: a pose fitted for a taller rider (the cruiser's) */ P.set(x, y, z); S.set(s, s, s); M.compose(P, Q, S); return put(av, clip, phase, 1, dist, tint, helm, minLod, shadow);
+      Q.setFromAxisAngle(UP, angle); if (lean) Q.multiply(QL.setFromAxisAngle(FW, lean)); const s = scale * (av.meta.seat ? av.meta.seat.scale : 0.92) * (clip.size || 1); /* clip.size: a pose fitted for a taller rider (the cruiser's) */ P.set(x - crowd.ox, y, z - crowd.oz); S.set(s, s, s); M.compose(P, Q, S); return put(av, clip, phase, 1, dist, tint, helm, minLod, shadow);
     },
     end() { for (const av of avatars) { for (const l of av.lods) { l.im.count = l.n; if (l.n) { l.im.instanceMatrix.needsUpdate = true; l.a.needsUpdate = true; l.tc.needsUpdate = true; } } const sh = av.shadow; sh.im.visible = sh.n > 0; if (sh.n) { sh.im.instanceMatrix.needsUpdate = true; sh.a.needsUpdate = true; sh.tc.needsUpdate = true; } } },
   };
@@ -291,9 +292,9 @@ const BODY = 0.27;         // how wide a person is to the bicycle
 // The result can be used at once (it draws nobody until the models have arrived) and it can be awaited:
 // `await buildPeople(...)` resolves, with the same functions, when the models are in. It never rejects.
 export function buildPeople(opts) {
-  let live = NOBODY; const riders = makeRiders();
-  const api = { riders, update(dt, bike) { live.update(dt, bike); }, hits(x, z, r) { return live.hits(x, z, r); }, get total() { return live.total; }, get visible() { return live.visible; }, get crowd() { return live.crowd; }, get spots() { return live.spots; }, get steered() { return live.steered; }, get lines() { return live.lines; } };
-  const ready = start(opts, riders).then((l) => { live = l; return api; }, (e) => { console.warn('people: not loaded (' + e.message + ')'); return api; });
+  let live = NOBODY; const riders = makeRiders(); const stops = new Set(); /* the bus stops of the tiles that are there now */
+  const api = { riders, addStops(bs, salt) { const h = { bs, salt, mine: live.addStops ? live.addStops(bs, salt) : null }; stops.add(h); return h; }, removeStops(h) { if (stops.delete(h) && h.mine && live.removeStops) live.removeStops(h.mine); }, update(dt, bike) { live.update(dt, bike); }, hits(x, z, r) { return live.hits(x, z, r); }, get total() { return live.total; }, get visible() { return live.visible; }, get crowd() { return live.crowd; }, get spots() { return live.spots; }, get steered() { return live.steered; }, get lines() { return live.lines; } };
+  const ready = start(opts, riders).then((l) => { live = l; if (l.addStops) for (const h of stops) h.mine = l.addStops(h.bs, h.salt); return api; }, (e) => { console.warn('people: not loaded (' + e.message + ')'); return api; });
   const handle = Object.create(api); handle.ready = ready; handle.then = (ok, no) => ready.then(ok, no); return handle;
 }
 
@@ -309,8 +310,9 @@ async function start({ scene, roads, city, uniforms, W }, riders) {
   const solid = W ? makeSolid(W) : null, Q = {}, clearMemo = new Map(); let moved = 0, dropped = 0;
   const spotClear = (r, s, off) => { if (!solid) return true; roads.at(r, s, off, Q); return !solid.inBuilding(Q.x, Q.z) && !solid.inBuilding(Q.x + Q.dz * 0.3 * Math.sign(off || 1), Q.z - Q.dx * 0.3 * Math.sign(off || 1)); };
   const lineClear = (r, off) => { if (!solid) return true; const k = r.i * 64 + Math.round(off * 4) + 32; let v = clearMemo.get(k); if (v === undefined) { v = true; for (let q = 2; q < r.len - 1; q += 3) if (!spotClear(r, q, off)) { v = false; break; } clearMemo.set(k, v); } return v; };
-  const byRoad = new Map(); let total = 0;
-  for (const r of roads.list) { const ped = r.k === 6 || r.sett; if (!ped && !(r.sw > 0.9 && r.k <= 3)) continue; if (r.len < 20) continue; const per100 = ped ? 16 : r.k <= 1 ? 5 : r.k === 2 ? 3 : 1.3; const n = Math.floor((r.len / 100) * per100 + hash(r.i * 5 + 1)); if (!n) continue; const l = [];
+  /* a street's walkers are worked out the first time the rider comes near it (the city arrives in tiles, so there is no list of every street) */
+  const byRoad = new WeakMap(); let total = 0;
+  const walkersOf = (r) => { let l = byRoad.get(r); if (l !== undefined) return l; byRoad.set(r, null); const ped = r.k === 6 || r.sett; if (!ped && !(r.sw > 0.9 && r.k <= 3)) return null; if (r.len < 20) return null; const per100 = ped ? 16 : r.k <= 1 ? 5 : r.k === 2 ? 3 : 1.3; const n = Math.floor((r.len / 100) * per100 + hash(r.i * 5 + 1)); if (!n) return null; l = [];
     for (let i = 0; i < n; i++) { const id = r.i * 37 + i; const h = hash(id * 3 + 2); const side = hash(id) < 0.5 ? 1 : -1; const inStreet = ped && hash(id * 7) < 0.45 && !(h < 0.14 && r.k <= 3); /* nobody stands still in a street that carries cars */ let off = inStreet ? (hash(id * 11) - 0.5) * (r.w - 1.2) : side * (r.w / 2 + Math.max(0.7, Math.min(r.sw, 3) * (0.3 + hash(id * 13) * 0.45))); const standing = h < 0.14;
       { const s0 = hash(id * 5 + 3) * r.len, sg = Math.sign(off) || 1, tries = inStreet ? [off, off * 0.5, 0] : [off, sg * (r.w / 2 + 0.7), sg * (r.w / 2 + 0.35), sg * (r.w / 2 - 0.6)]; let pick = null; for (const t of tries) if (standing ? spotClear(r, s0, t) : lineClear(r, t)) { pick = t; break; } if (pick === null) { dropped++; continue; } if (pick !== off) { moved++; off = pick; } }
       const p = who(id); const w = { id, off, av: p.av, scale: p.scale, wide: p.wide, tint: p.tint, turn: hash(id * 23) * 6.28, ph: hash(id * 47) * 60 };
@@ -319,10 +321,12 @@ async function start({ scene, roads, city, uniforms, W }, riders) {
       else { const walks = p.av.walks; w.clip = walks[Math.floor(hash(id * 17) * walks.length) % walks.length]; w.rate = 0.92 + hash(id * 19) * 0.16; w.sp = w.clip.speed * w.rate * w.scale; // metres a second: what the clip covers, at this playback rate and body size
         w.walk = w.clip; w.f0 = hash(id * 5 + 3); // where round its loop it starts. It comes back on a line TURN_GAP nearer the middle of the footpath (or either way in a walking street)
         w.bend = inStreet ? (hash(id * 71) < 0.5 ? 1 : -1) : (Math.abs(off) - r.w / 2 > 0.95 ? -Math.sign(off) : Math.sign(off)); }
-      l.push(w); } byRoad.set(r, l); total += l.length; }
+      l.push(w); } byRoad.set(r, l); total += l.length; return l; };
   // a few people waiting at each bus stop, turned towards the road
-  const waiting = []; const bs = (city.things && city.things.busstop) || []; for (let i = 0; i < bs.length; i += 2) { const n = 1 + Math.floor(hash(i * 3 + 9) * 4); const near = roads.nearest(bs[i], bs[i + 1], 30, (r) => r.k <= 3);
-    for (let j = 0; j < n; j++) { const id = 900000 + i * 5 + j; let x = bs[i] + (hash(i + j * 7) - 0.5) * 4.5, z = bs[i + 1] + (hash(i + j * 11) - 0.5) * 2.2; if (solid && solid.hit(x, z, 0.3)) { let ok = false; if (near) for (let q = 1; q <= 8 && !ok; q++) { const d = Math.hypot(near.px - x, near.pz - z) || 1, nx = x + ((near.px - x) / d) * 0.6, nz = z + ((near.pz - z) / d) * 0.6; x = nx; z = nz; ok = !solid.hit(x, z, 0.3); } if (!ok) { dropped++; continue; } moved++; } const p = who(id); const a = near ? Math.atan2(near.px - x, near.pz - z) + (hash(i + j * 13) - 0.5) * 1.5 : hash(i + j * 13) * 6.28; const walk = slowWalk(p.av); waiting.push({ hx: x, hz: z, hdx: Math.sin(a), hdz: Math.cos(a), turn: a, off: 0, sp: 0, id, av: p.av, scale: p.scale, wide: p.wide, tint: p.tint, clip: idleOf(p.av, id), rate: 0.9 + hash(id * 67) * 0.2, ph: hash(id * 47) * 60, walk, wsp: Math.min(1.05, walk.speed * p.scale) }); } }
+  let waiting = []; const addStops = (bs, salt = 0) => { const mine = []; for (let i = 0; i < bs.length; i += 2) { const n = 1 + Math.floor(hash(i * 3 + 9 + salt) * 4); const near = roads.nearest(bs[i], bs[i + 1], 30, (r) => r.k <= 3);
+    for (let j = 0; j < n; j++) { const id = 900000 + (salt % 9973) * 640 + i * 5 + j; let x = bs[i] + (hash(i + j * 7) - 0.5) * 4.5, z = bs[i + 1] + (hash(i + j * 11) - 0.5) * 2.2; if (solid && solid.hit(x, z, 0.3)) { let ok = false; if (near) for (let q = 1; q <= 8 && !ok; q++) { const d = Math.hypot(near.px - x, near.pz - z) || 1, nx = x + ((near.px - x) / d) * 0.6, nz = z + ((near.pz - z) / d) * 0.6; x = nx; z = nz; ok = !solid.hit(x, z, 0.3); } if (!ok) { dropped++; continue; } moved++; } const p = who(id); const a = near ? Math.atan2(near.px - x, near.pz - z) + (hash(i + j * 13) - 0.5) * 1.5 : hash(i + j * 13) * 6.28; const walk = slowWalk(p.av); mine.push({ hx: x, hz: z, hdx: Math.sin(a), hdz: Math.cos(a), turn: a, off: 0, sp: 0, id, av: p.av, scale: p.scale, wide: p.wide, tint: p.tint, clip: idleOf(p.av, id), rate: 0.9 + hash(id * 67) * 0.2, ph: hash(id * 47) * 60, walk, wsp: Math.min(1.05, walk.speed * p.scale) }); } } for (const w of mine) waiting.push(w); return mine; };
+  const removeStops = (mine) => { const gone = new Set(mine); waiting = waiting.filter((w) => !gone.has(w)); };
+  addStops((city && city.things && city.things.busstop) || []);
 
   const P = { x: 0, z: 0, dx: 0, dz: 0, i: 0 }, tmp = [], seen = new Set(); const R = 115; let spots = new Float32Array(512), nSpots = 0;
   const place = (w, clip, x, y, z, a, d2, phase, rate) => { if (!crowd.add(w.av, clip, x, y, z, a, w.scale, w.wide, phase, rate, Math.sqrt(d2), w.tint)) return; if (nSpots * 2 + 2 > spots.length) { const s = new Float32Array(spots.length * 2); s.set(spots); spots = s; } spots[nSpots * 2] = x; spots[nSpots * 2 + 1] = z; nSpots++; };
@@ -425,8 +429,8 @@ async function start({ scene, roads, city, uniforms, W }, riders) {
   }
   const spotsRef = { d: spots, n: 0 }, steered = { n: 0, held: 0 }; let bikeX = 0, bikeZ = 0;
   function update(dt, bike) {
-    crowd.begin(); nSpots = 0; const t = uniforms.uTime.value; seen.clear(); frame++; nSteered = 0; nHeld = 0; const N2 = NEAR * NEAR, R2 = R * R, sensing = !steered.off; bikeX = bike.x; bikeZ = bike.z;
-    for (const it of roads.grid.near(bike.x, bike.z, R, tmp)) { const r = it.r; if (seen.has(r)) continue; seen.add(r); const l = byRoad.get(r); if (!l) continue; const half = r.w / 2, road = r.sett ? 0.012 : 0;
+    crowd.begin(Math.round(bike.x / 64) * 64, Math.round(bike.z / 64) * 64); nSpots = 0; const t = uniforms.uTime.value; seen.clear(); frame++; nSteered = 0; nHeld = 0; const N2 = NEAR * NEAR, R2 = R * R, sensing = !steered.off; bikeX = bike.x; bikeZ = bike.z;
+    for (const it of roads.grid.near(bike.x, bike.z, R, tmp)) { const r = it.r; if (seen.has(r)) continue; seen.add(r); const l = walkersOf(r); if (!l) continue; const half = r.w / 2, road = r.sett ? 0.012 : 0;
       for (const w of l) {
         if (!w.sp) { if (w.hx === undefined) { along(r, w.s0, w.off, P); w.hx = P.x; w.hz = P.z; w.hdx = P.dx; w.hdz = P.dz; } stand(w, w.hdx, w.hdz, half, road, dt, bike, sensing); continue; }
         // a walker: the point it heads for runs round its loop, and is kept LEAD metres ahead of wherever the walker has got to
@@ -467,5 +471,5 @@ async function start({ scene, roads, city, uniforms, W }, riders) {
   }
   // true when a circle of radius r at (x, z) touches someone who is on screen now
   const hits = (x, z, r) => { const rr = (r + BODY) * (r + BODY); for (let i = 0; i < nSpots; i++) { const dx = spots[i * 2] - x, dz = spots[i * 2 + 1] - z; if (dx * dx + dz * dz < rr) return true; } return false; };
-  return { update, total: total + waiting.length, hits, crowd, spots: spotsRef, steered, lines: { moved, dropped }, get visible() { return nSpots; } };
+  return { update, get total() { return total + waiting.length; }, addStops, removeStops, hits, crowd, spots: spotsRef, steered, lines: { moved, dropped }, get visible() { return nSpots; } };
 }

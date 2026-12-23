@@ -125,7 +125,8 @@ const WH = [1, 1, 1];
 const u8 = (v) => (v <= 0 ? 0 : v >= 1 ? 255 : (v * 255 + 0.5) | 0);
 // Per-cell mesh data in compact types (24 bytes a vertex)
 export class Target {
-  constructor(cap = 2048) { this.n = 0; this.ni = 0; this.cv = cap; this.ci = cap * 3; this.pos = new Float32Array(cap * 3); this.nrm = new Int8Array(cap * 3); this.uv = new Uint16Array(cap * 2); this.col = new Uint8Array(cap * 3); this.pbr = new Uint8Array(cap * 2); this.idx = new Uint32Array(cap * 3); }
+  // ox, oz: where the mesh made from this will stand; every point is stored from there (see Geo.build in core.js)
+  constructor(cap = 2048) { this.ox = 0; this.oz = 0; this.n = 0; this.ni = 0; this.cv = cap; this.ci = cap * 3; this.pos = new Float32Array(cap * 3); this.nrm = new Int8Array(cap * 3); this.uv = new Uint16Array(cap * 2); this.col = new Uint8Array(cap * 3); this.pbr = new Uint8Array(cap * 2); this.idx = new Uint32Array(cap * 3); }
   need(nv, ni) {
     if (this.n + nv > this.cv) { let c = this.cv; while (c < this.n + nv) c *= 2; const g = (A, k) => { const o = new A.constructor(c * k); o.set(A.subarray(0, this.n * k)); return o; }; this.pos = g(this.pos, 3); this.nrm = g(this.nrm, 3); this.uv = g(this.uv, 2); this.col = g(this.col, 3); this.pbr = g(this.pbr, 2); this.cv = c; }
     if (this.ni + ni > this.ci) { let c = this.ci; while (c < this.ni + ni) c *= 2; const o = new Uint32Array(c); o.set(this.idx.subarray(0, this.ni)); this.idx = o; this.ci = c; }
@@ -133,9 +134,9 @@ export class Target {
   // stamp a prototype with a 4x4 matrix (elements array); ta/tb recolour its tint slots
   add(p, e, ta = WH, tb = WH) {
     this.need(p.count, p.idx.length); const n0 = this.n, P = p.pos, N = p.nrm, U = p.uv, K = p.col, R = p.pbr, T = p.tint; const pos = this.pos, nrm = this.nrm, uv = this.uv, col = this.col, pbr = this.pbr;
-    const sc = 1 / (Math.hypot(e[0], e[1], e[2]) || 1);
+    const sc = 1 / (Math.hypot(e[0], e[1], e[2]) || 1), ox = this.ox, oz = this.oz;
     for (let i = 0; i < p.count; i++) { const o = (n0 + i) * 3, s = i * 3; const x = P[s], y = P[s + 1], z = P[s + 2], a = N[s], b = N[s + 1], c = N[s + 2];
-      pos[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      pos[o] = e[0] * x + e[4] * y + e[8] * z + e[12] - ox; pos[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14] - oz;
       nrm[o] = (e[0] * a + e[4] * b + e[8] * c) * sc * 127; nrm[o + 1] = (e[1] * a + e[5] * b + e[9] * c) * sc * 127; nrm[o + 2] = (e[2] * a + e[6] * b + e[10] * c) * sc * 127;
       const t = T[i] === 1 ? ta : T[i] === 2 ? tb : WH; col[o] = u8(K[s] * t[0]); col[o + 1] = u8(K[s + 1] * t[1]); col[o + 2] = u8(K[s + 2] * t[2]);
       const q = (n0 + i) * 2; uv[q] = U[i * 2] * 65535; uv[q + 1] = U[i * 2 + 1] * 65535; pbr[q] = u8(R[i * 2]); pbr[q + 1] = u8(R[i * 2 + 1]); }
@@ -145,7 +146,7 @@ export class Target {
   quad(a, b, c, d, rect, col = WH, ro = 0.8, me = 0, two = false, nrm = null) {
     this.need(two ? 8 : 4, two ? 12 : 6); let nx, ny, nz; if (nrm) [nx, ny, nz] = nrm; else { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2]; nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; }
     const U = rect ? [rect[0], rect[1], rect[2], rect[1], rect[2], rect[3], rect[0], rect[3]] : [WU, WV, WU, WV, WU, WV, WU, WV]; const P = [a, b, c, d];
-    for (let s = 0; s < (two ? 2 : 1); s++) { const n0 = this.n, sg = s ? -1 : 1; for (let i = 0; i < 4; i++) { const o = (n0 + i) * 3, q = (n0 + i) * 2; this.pos[o] = P[i][0]; this.pos[o + 1] = P[i][1]; this.pos[o + 2] = P[i][2]; this.nrm[o] = nx * sg * 127; this.nrm[o + 1] = ny * sg * 127; this.nrm[o + 2] = nz * sg * 127; this.col[o] = u8(col[0]); this.col[o + 1] = u8(col[1]); this.col[o + 2] = u8(col[2]); this.uv[q] = U[i * 2] * 65535; this.uv[q + 1] = U[i * 2 + 1] * 65535; this.pbr[q] = u8(ro); this.pbr[q + 1] = u8(me); }
+    for (let s = 0; s < (two ? 2 : 1); s++) { const n0 = this.n, sg = s ? -1 : 1; for (let i = 0; i < 4; i++) { const o = (n0 + i) * 3, q = (n0 + i) * 2; this.pos[o] = P[i][0] - this.ox; this.pos[o + 1] = P[i][1]; this.pos[o + 2] = P[i][2] - this.oz; this.nrm[o] = nx * sg * 127; this.nrm[o + 1] = ny * sg * 127; this.nrm[o + 2] = nz * sg * 127; this.col[o] = u8(col[0]); this.col[o + 1] = u8(col[1]); this.col[o + 2] = u8(col[2]); this.uv[q] = U[i * 2] * 65535; this.uv[q + 1] = U[i * 2 + 1] * 65535; this.pbr[q] = u8(ro); this.pbr[q + 1] = u8(me); }
       const I = s ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]; for (let i = 0; i < 6; i++) this.idx[this.ni + i] = n0 + I[i]; this.n += 4; this.ni += 6; }
   }
   get empty() { return this.ni === 0; }
@@ -162,7 +163,7 @@ export const addMB = (target, mb) => target.add(mb.done(), IDENT);
 
 // Hanging cables: thin tubes with their true radius stored, so the shader can keep them at least a pixel wide and fade them
 export class Wires {
-  constructor(cap = 4096) { this.n = 0; this.ni = 0; this.cv = cap; this.ci = cap * 4; this.pos = new Float32Array(cap * 3); this.nrm = new Int8Array(cap * 3); this.col = new Uint8Array(cap * 3); this.rad = new Float32Array(cap); this.idx = new Uint32Array(cap * 4); }
+  constructor(cap = 4096) { this.ox = 0; this.oz = 0; this.n = 0; this.ni = 0; this.cv = cap; this.ci = cap * 4; this.pos = new Float32Array(cap * 3); this.nrm = new Int8Array(cap * 3); this.col = new Uint8Array(cap * 3); this.rad = new Float32Array(cap); this.idx = new Uint32Array(cap * 4); }
   need(nv, ni) {
     if (this.n + nv > this.cv) { let c = this.cv; while (c < this.n + nv) c *= 2; const g = (A, k) => { const o = new A.constructor(c * k); o.set(A.subarray(0, this.n * k)); return o; }; this.pos = g(this.pos, 3); this.nrm = g(this.nrm, 3); this.col = g(this.col, 3); this.rad = g(this.rad, 1); this.cv = c; }
     if (this.ni + ni > this.ci) { let c = this.ci; while (c < this.ni + ni) c *= 2; const o = new Uint32Array(c); o.set(this.idx.subarray(0, this.ni)); this.idx = o; this.ci = c; }
@@ -173,12 +174,12 @@ export class Wires {
     for (let i = 0; i < m; i++) { const ia = Math.max(0, i - 1) * 3, ib = Math.min(m - 1, i + 1) * 3; let tx = pts[ib] - pts[ia], ty = pts[ib + 1] - pts[ia + 1], tz = pts[ib + 2] - pts[ia + 2]; const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
       if (i === 0 && Math.abs(ty) > 0.9) { px = 1; py = 0; }
       const d = px * tx + py * ty + pz * tz; px -= tx * d; py -= ty * d; pz -= tz * d; const pl = Math.hypot(px, py, pz) || 1; px /= pl; py /= pl; pz /= pl; const qx = ty * pz - tz * py, qy = tz * px - tx * pz, qz = tx * py - ty * px;
-      for (let j = 0; j < sides; j++) { const a = (j / sides) * TAU, c = Math.cos(a), s = Math.sin(a), nx = px * c + qx * s, ny = py * c + qy * s, nz = pz * c + qz * s, o = (this.n) * 3; this.pos[o] = pts[i * 3] + nx * r; this.pos[o + 1] = pts[i * 3 + 1] + ny * r; this.pos[o + 2] = pts[i * 3 + 2] + nz * r; this.nrm[o] = nx * 127; this.nrm[o + 1] = ny * 127; this.nrm[o + 2] = nz * 127; this.col[o] = this.col[o + 1] = this.col[o + 2] = col; this.rad[this.n] = r; this.n++; } }
+      for (let j = 0; j < sides; j++) { const a = (j / sides) * TAU, c = Math.cos(a), s = Math.sin(a), nx = px * c + qx * s, ny = py * c + qy * s, nz = pz * c + qz * s, o = (this.n) * 3; this.pos[o] = pts[i * 3] + nx * r - this.ox; this.pos[o + 1] = pts[i * 3 + 1] + ny * r; this.pos[o + 2] = pts[i * 3 + 2] + nz * r - this.oz; this.nrm[o] = nx * 127; this.nrm[o + 1] = ny * 127; this.nrm[o + 2] = nz * 127; this.col[o] = this.col[o + 1] = this.col[o + 2] = col; this.rad[this.n] = r; this.n++; } }
     for (let i = 0; i < m - 1; i++) for (let j = 0; j < sides; j++) { const k = (j + 1) % sides, a = b + i * sides + j, a2 = b + i * sides + k, c = a + sides, c2 = a2 + sides, o = this.ni; this.idx[o] = a; this.idx[o + 1] = c; this.idx[o + 2] = c2; this.idx[o + 3] = a; this.idx[o + 4] = c2; this.idx[o + 5] = a2; this.ni += 6; }
   }
   // a cable hanging between two points; sag is the drop at mid-span in metres
   cable(ax, ay, az, bx, by, bz, sag, r, seg = 8, sides = 3, col = 14, side = 0) {
-    const pts = new Float32Array((seg + 1) * 3); const L = Math.hypot(bx - ax, bz - az) || 1, ox = -(bz - az) / L, oz = (bx - ax) / L;
+    const pts = new Float64Array((seg + 1) * 3); const L = Math.hypot(bx - ax, bz - az) || 1, ox = -(bz - az) / L, oz = (bx - ax) / L;
     for (let i = 0; i <= seg; i++) { const t = i / seg, k = 4 * t * (1 - t); pts[i * 3] = ax + (bx - ax) * t + ox * side * k; pts[i * 3 + 1] = ay + (by - ay) * t - sag * k; pts[i * 3 + 2] = az + (bz - az) * t + oz * side * k; }
     this.path(pts, r, sides, col);
   }

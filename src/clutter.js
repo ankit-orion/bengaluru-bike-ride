@@ -1,9 +1,9 @@
-import { THREE, Grid, Geo } from './core.js';
+import { THREE, Grid, MultiGrid, Geo, run } from './core.js';
 import * as MAT from './materials.js';
 import { Target, Wires, solidMaterial, decalMaterial, wireMaterial } from './clutter/kit.js';
 import { makeAtlas, makePrints } from './clutter/atlas.js';
 import { makeModels } from './clutter/models.js';
-import { placeAll } from './clutter/place.js';
+import { placeSteps } from './clutter/place.js';
 
 // Street clutter: overhead wires and poles, vendor carts, shopfront things, road furniture, compound
 // walls, hoardings and small life. Where everything goes is decided once at start (so `solids` is
@@ -34,39 +34,55 @@ function wallMaterial() {
   m.customProgramCacheKey = () => 'clutterWall'; return m;
 }
 
-export async function buildClutter({ city, roads, ground, bld, trees, uniforms }) {
-  const t0 = performance.now(); const { x0, z0 } = city.meta;
-  const atlas = makeAtlas(8), prints = makePrints(roads, 8), models = makeModels(atlas.R); const tAtlas = performance.now() - t0;
+// everything at once for one city (the old way, and the test pages)
+export async function buildClutter({ city, roads, ground, bld, trees, uniforms }) { const sys = makeClutter({ meta: city.meta, uniforms }); const h = sys.addTile({ city, roads, ground, bld, trees }); sys.chunks = h.chunks; sys.stats.cells = h.chunks.length; return sys; }
+
+// The clutter of the whole city, a tile at a time. The sheets of pictures, the models and the materials are made once;
+// tileSteps() decides where one tile's things stand (in steps, so it can be spread over frames), removeTile() forgets them.
+export function makeClutter({ meta, uniforms }) {
+  const t0 = performance.now(); const { x0, z0 } = meta;
+  const atlas = makeAtlas(8), prints = makePrints(null, 8), models = makeModels(atlas.R); const tAtlas = performance.now() - t0;
   const mats = { solid: solidMaterial(atlas.tex), decal: decalMaterial(atlas.tex), wire: wireMaterial(), print: solidMaterial(prints.tex), wall: wallMaterial() };
 
   // ---------- cells ----------
   const cells = new Map(), list = []; const sentGeo = new THREE.BufferGeometry(); sentGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); const sentMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false });
   const cellAt = (tier, x, z) => { const T = TIERS[tier], cx = Math.floor((x - x0) / T.size), cz = Math.floor((z - z0) / T.size), key = tier + ':' + cx + ',' + cz; let c = cells.get(key);
-    if (!c) { c = { tier, inst: [], jobs: [], built: false, meshes: [], group: new THREE.Group(), x: x0 + (cx + 0.5) * T.size, z: z0 + (cz + 0.5) * T.size, range: T.range, tris: 0 }; c.group.userData = { x: c.x, z: c.z, range: T.range, clutter: tier };
+    if (!c) { c = { tier, key, inst: [], jobs: [], built: false, meshes: [], group: new THREE.Group(), x: x0 + (cx + 0.5) * T.size, z: z0 + (cz + 0.5) * T.size, range: T.range, tris: 0 }; c.group.userData = { x: c.x, z: c.z, range: T.range, clutter: tier }; c.group.position.set(c.x, 0, c.z); /* what stands in the cell is stored from its middle */
       // until the cell is built, a dummy that draws nothing asks for it the first time the cell is shown
       c.sent = new THREE.Mesh(sentGeo, sentMat); c.sent.frustumCulled = false; c.sent.onBeforeRender = (rnd) => want(c, rnd.info.render.frame); c.group.add(c.sent); cells.set(key, c); list.push(c); }
     return c; };
-  const inst = (tier, name, x, y, z, ry = 0, s = 1, ta = null, tb = null, sx = 0, rx = 0) => { cellAt(tier, x, z).inst.push([name, x, y, z, ry, s, ta, tb, sx, rx]); counts[name] = (counts[name] || 0) + 1; };
-  const job = (tier, x, z, fn) => { cellAt(tier, x, z).jobs.push(fn); };
   const counts = {};
 
   // ---------- things a bicycle cannot pass: circles { x, z, r } and capsules { ax, az, bx, bz, r } ----------
-  const solids = new Grid(8);
+  const solids = new MultiGrid(8);
   solids.hit = (x, z, rad = 0.3) => { let best = null; for (const o of solids.at(x, z)) { let px, pz; if (o.ax === undefined) { px = o.x; pz = o.z; } else { const dx = o.bx - o.ax, dz = o.bz - o.az, l2 = dx * dx + dz * dz || 1; const t = Math.max(0, Math.min(1, ((x - o.ax) * dx + (z - o.az) * dz) / l2)); px = o.ax + dx * t; pz = o.az + dz * t; }
     const d = Math.hypot(x - px, z - pz), pen = o.r + rad - d; if (pen > 0 && (!best || pen > best.depth)) best = { depth: pen, nx: d > 1e-5 ? (x - px) / d : 1, nz: d > 1e-5 ? (z - pz) / d : 0, o }; } return best; };
-  const stats = { circles: 0, capsules: 0 };
-  const solidC = (x, z, r) => { const pad = 0.6; solids.add({ x, z, r }, x - r - pad, z - r - pad, x + r + pad, z + r + pad); stats.circles++; };
-  const solidS = (ax, az, bx, bz, r) => { const pad = 0.6; solids.add({ ax, az, bx, bz, r }, Math.min(ax, bx) - r - pad, Math.min(az, bz) - r - pad, Math.max(ax, bx) + r + pad, Math.max(az, bz) + r + pad); stats.capsules++; };
+  const stats = { circles: 0, capsules: 0, placeMs: 0 };
 
-  placeAll({ city, roads, ground, bld, trees, inst, job, solidC, solidS, R: atlas.R, prints, models, counts });
-  const tPlace = performance.now() - t0 - tAtlas;
+  // ---------- one tile ----------
+  // rect: the tile's square. Its roads reach a little past it, and so does what is worked out along them; only what stands inside is kept.
+  function* tileSteps({ city, roads, ground, bld, trees, rect = null }) {
+    const t1 = performance.now(), mine = [], grid = new Grid(8), boards = [], inR = rect ? (x, z) => x >= rect.x0 && x < rect.x1 && z >= rect.z0 && z < rect.z1 : () => true;
+    const own = (tier, x, z) => { const c = cellAt(tier, x, z); if (!c.owned) { c.owned = true; mine.push(c); } return c; };
+    const inst = (tier, name, x, y, z, ry = 0, s = 1, ta = null, tb = null, sx = 0, rx = 0) => { if (!inR(x, z)) return; own(tier, x, z).inst.push([name, x, y, z, ry, s, ta, tb, sx, rx]); counts[name] = (counts[name] || 0) + 1; };
+    const job = (tier, x, z, fn) => { if (!inR(x, z)) return; own(tier, x, z).jobs.push(fn); };
+    const solidC = (x, z, r) => { if (!inR(x, z)) return; const pad = 0.6; grid.add({ x, z, r }, x - r - pad, z - r - pad, x + r + pad, z + r + pad); stats.circles++; };
+    const solidS = (ax, az, bx, bz, r) => { if (!inR((ax + bx) / 2, (az + bz) / 2)) return; const pad = 0.6; grid.add({ ax, az, bx, bz, r }, Math.min(ax, bx) - r - pad, Math.min(az, bz) - r - pad, Math.max(ax, bx) + r + pad, Math.max(az, bz) + r + pad); stats.capsules++; };
+    const board = (x, z, c, sn, name, kn) => { if (inR(x, z)) boards.push({ x, z, c, sn, name, kn }); };
+    yield* placeSteps({ city, roads, ground, bld, trees, inst, job, solidC, solidS, board, rect, R: atlas.R, prints, models, counts });
+    solids.attach(grid); stats.placeMs += Math.round(performance.now() - t1);
+    return { cells: mine, grid, boards, chunks: mine.filter((c) => c.inst.length || c.jobs.length).map((c) => c.group) };
+  }
+  const addTile = (o) => run(tileSteps(o));
+  function removeTile(h) { solids.detach(h.grid); for (const c of h.cells) { if (c.built) drop(c); cells.delete(c.key); c.gone = true; } const gone = new Set(h.cells); let n = 0; for (const c of list) if (!gone.has(c)) list[n++] = c; list.length = n; }
+  const tPlace = 0;
 
   // ---------- building a cell ----------
   const S = { solid: new Target(32768), decal: new Target(4096), print: new Target(1024), wire: new Wires(16384) };
   const M = new THREE.Matrix4(), Qt = new THREE.Quaternion(), Ps = new THREE.Vector3(), Sc = new THREE.Vector3(), Eu = new THREE.Euler(), v2 = new THREE.Vector2();
   const uPx = mats.wire.userData.uPx; let builtN = 0, buildMs = 0, frameSeen = -1, frameBuilt = 0;
   function build(c) {
-    if (c.built) return; const t = performance.now(); for (const k in S) { S[k].n = 0; S[k].ni = 0; } const ctx = { solid: S.solid, decal: S.decal, print: S.print, wire: S.wire, wall: new Geo({ position: 3, normal: 3, uv: 2, color: 3 }), models };
+    if (c.built || c.gone) return; const t = performance.now(); for (const k in S) { S[k].n = 0; S[k].ni = 0; S[k].ox = c.x; S[k].oz = c.z; } const ctx = { solid: S.solid, decal: S.decal, print: S.print, wire: S.wire, wall: new Geo({ position: 3, normal: 3, uv: 2, color: 3 }), models };
     for (const it of c.inst) { Ps.set(it[1], it[2], it[3]); Qt.setFromEuler(Eu.set(it[9], it[4], 0, 'YXZ')); Sc.set(it[8] || it[5], it[5], it[5]); M.compose(Ps, Qt, Sc); S.solid.add(models.get(it[0]), M.elements, it[6] || undefined, it[7] || undefined); }
     ctx.stamp = (name, x, y, z, ry = 0, s = 1, ta, tb) => { Ps.set(x, y, z); Qt.setFromEuler(Eu.set(0, ry, 0, 'YXZ')); Sc.set(s, s, s); M.compose(Ps, Qt, Sc); S.solid.add(models.get(name), M.elements, ta || undefined, tb || undefined); };
     for (const fn of c.jobs) fn(ctx);
@@ -74,7 +90,7 @@ export async function buildClutter({ city, roads, ground, bld, trees, uniforms }
     c.tris = S.solid.tris + S.decal.tris + S.print.tris + S.wire.tris + ctx.wall.idx.length / 3;
     if (!S.solid.empty) add(S.solid.build(), mats.solid, true);
     if (!S.print.empty) add(S.print.build(), mats.print, true);
-    if (!ctx.wall.empty) add(ctx.wall.build(), mats.wall, true);
+    if (!ctx.wall.empty) add(ctx.wall.build(c.x, c.z), mats.wall, true);
     if (!S.decal.empty) add(S.decal.build(), mats.decal, false, 3);
     if (!S.wire.empty) { const m = add(S.wire.build(), mats.wire, false, 4); m.receiveShadow = false; m.onBeforeRender = (rnd, sc, cam) => { rnd.getDrawingBufferSize(v2); uPx.value = 1.6 / (cam.projectionMatrix.elements[5] * v2.y); }; }
     c.group.remove(c.sent); c.built = true; builtN++; buildMs += performance.now() - t;
@@ -96,9 +112,8 @@ export async function buildClutter({ city, roads, ground, bld, trees, uniforms }
 
   // test helper: one of each named prototype in a row (x0, z0 = first spot, step along +x)
   function showcase(names, x, z, step = 2.6, perRow = 8) { const t = new Target(8192); names.forEach((n, i) => { const tint = [[0.6, 0.08, 0.06], [0.1, 0.25, 0.6], [0.12, 0.42, 0.2], [0.8, 0.78, 0.7]][i % 4]; Ps.set(x + (i % perRow) * step, 0.15, z + Math.floor(i / perRow) * step * 1.4); Qt.identity(); Sc.set(1, 1, 1); M.compose(Ps, Qt, Sc); t.add(models.get(n), M.elements, tint, [0.9, 0.88, 0.8]); }); const m = new THREE.Mesh(t.build(), mats.solid); m.castShadow = m.receiveShadow = true; return m; }
-  const chunks = list.filter((c) => c.inst.length || c.jobs.length).map((c) => c.group);
-  stats.counts = counts; stats.cells = chunks.length; stats.atlasMs = Math.round(tAtlas); stats.placeMs = Math.round(tPlace); stats.startMs = Math.round(performance.now() - t0);
+  stats.counts = counts; stats.atlasMs = Math.round(tAtlas); stats.startMs = Math.round(performance.now() - t0); void tPlace;
   Object.defineProperty(stats, 'built', { get: () => builtN }); Object.defineProperty(stats, 'buildMs', { get: () => Math.round(buildMs) }); Object.defineProperty(stats, 'trisBuilt', { get: () => list.reduce((a, c) => a + (c.built ? c.tris : 0), 0) });
   void uniforms;
-  return { chunks, solids, update, prewarm, stats, materials: mats, cells: list, showcase, protoNames: () => Object.keys(models.defs) };
+  return { chunks: [], solids, update, prewarm, stats, materials: mats, cells: list, showcase, protoNames: () => Object.keys(models.defs), tileSteps, addTile, removeTile };
 }

@@ -92,6 +92,13 @@ export async function loadRider(base = '/rider/') {
   const basisOf = (out, m, from, to, k, at) => { x0.copy(from).normalize(); x1.copy(to).normalize(); Rq.setFromUnitVectors(x0, x1); Bm.copy(m).setPosition(0, 0, 0); Sk.makeScale(k, 1, 1); return out.makeRotationFromQuaternion(Rq).multiply(Bm).multiply(Sk).setPosition(at); }; // the bone's own turn, swung to its new line and stretched along its length
   // group: at the seat point of the bike, turned to face the bike's front
   const group = new THREE.Group(); group.name = 'rider'; group.position.fromArray(meta.seat); group.rotation.y = Math.PI; group.scale.setScalar(meta.scale); const off = new THREE.Group(); group.add(off); off.add(holder); group.add(mesh); group.add(limbs);
+  // The bones are worked out from the rider's own place, not from the middle of the map. A graphics card holds them as 32-bit numbers,
+  // and 25 km out those are good to a few millimetres only: counted from the middle of the map the rider would tremble as it moves.
+  { const ref = new THREE.Matrix4(), offM = new THREE.Matrix4(), ident = new THREE.Matrix4();
+    for (const sm of [mesh, limbs]) { sm.bindMode = THREE.DetachedBindMode; sm.bindMatrixInverse.identity(); }
+    skeleton.update = function () { const bones = this.bones, inv = this.boneInverses, bm = this.boneMatrices; ref.copy(mesh.matrixWorld).invert();
+      for (let i = 0; i < bones.length; i++) { offM.multiplyMatrices(bones[i] ? bones[i].matrixWorld : ident, inv[i]).premultiply(ref); offM.toArray(bm, i * 16); }
+      if (this.boneTexture !== null) this.boneTexture.needsUpdate = true; }; }
   const poses = arr('poses'), anim = meta.animated.map((i) => nodes[i]), na = anim.length, stride = na * 4 + 6, bip = nodes[0], NPH = meta.phases, NST = meta.steers;
   const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion(), qd = new THREE.Quaternion(), TAU = Math.PI * 2;
   let headOn = true;

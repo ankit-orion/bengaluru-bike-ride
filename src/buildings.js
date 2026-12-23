@@ -1,5 +1,5 @@
 import earcut from 'earcut';
-import { THREE, Geo, Grid, hash } from './core.js';
+import { THREE, Geo, Grid, hash, run } from './core.js';
 import { BAY, FLOOR, STYLE, FEATURES } from './facades.js';
 import { Parts, TILE, TRADE_ROOM } from './facade_extras.js';
 
@@ -41,13 +41,15 @@ function addDish(R, x, y, z, ang) { // a small television dish on a post
 // how many window bays fit a wall, how wide each is, and how much plain wall is left at each end
 function bayFit(L) { let nb = Math.round(L / BAY); if (nb < 1) return { nb: 0, bw: BAY, pm: 0 }; if (L / nb < 2.75) nb--; if (nb < 1) return { nb: 0, bw: BAY, pm: 0 }; const bw = Math.min(3.75, L / nb); return { nb, bw, pm: (L - nb * bw) / 2 }; }
 
-export function buildBuildings(city, roads, wallMat, roofMat) {
+export function buildBuildings(city, roads, wallMat, roofMat) { return run(buildingSteps(city, roads, wallMat, roofMat)); }
+// the same in steps: yields every few buildings and between cells, so a tile can be raised over many frames
+export function* buildingSteps(city, roads, wallMat, roofMat) {
   const { cell, x0, z0 } = city.meta; const cells = new Map(); const grid = new Grid(32); const fronts = []; const parts = new Parts(); const tmp = []; let copings = 0;
   const places = new Grid(24); for (const p of city.places || []) places.add(p, p[0], p[1], p[0], p[1]);
   const bucket = (x, z) => { const k = Math.floor((x - x0) / cell) + ',' + Math.floor((z - z0) / cell); let c = cells.get(k); if (!c) cells.set(k, (c = { wall: new Geo({ position: 3, normal: 3, uv: 2, color: 3, fa: 4, fb: 2 }), roof: new Geo({ position: 3, normal: 3, uv: 2, color: 3 }), k })); return c; };
 
-  city.buildings.forEach((b, bi) => {
-    const ring = Float32Array.from(b.p, (v) => v / 100); const n = ring.length / 2; if (n < 3) return;
+  for (let bi = 0; bi < city.buildings.length; bi++) { const b = city.buildings[bi]; if ((bi & 1) === 0) yield 'b1';
+    const ring = Float32Array.from(b.p, (v) => v / 100); const n = ring.length / 2; if (n < 3) continue;
     const holes = (b.q || []).map((h) => { const f = Float32Array.from(h, (v) => v / 100); let a = 0; for (let i = 0; i < f.length; i += 2) { const j = (i + 2) % f.length; a += f[i] * f[j + 1] - f[j] * f[i + 1]; } if (a > 0) { const rev = new Float32Array(f.length); for (let i = 0; i < f.length; i += 2) { rev[i] = f[f.length - 2 - i]; rev[i + 1] = f[f.length - 1 - i]; } return rev; } return f; });
     let cx = 0, cz = 0, bx0 = 1e9, bz0 = 1e9, bx1 = -1e9, bz1 = -1e9, area = 0;
     for (let i = 0; i < n; i++) { const x = ring[i * 2], z = ring[i * 2 + 1], j = (i + 1) % n; cx += x; cz += z; bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); bz0 = Math.min(bz0, z); bz1 = Math.max(bz1, z); area += x * ring[j * 2 + 1] - ring[j * 2] * z; }
@@ -59,10 +61,10 @@ export function buildBuildings(city, roads, wallMat, roofMat) {
     // what kind of wall
     const nearMain = roads.nearest(cx, cz, 45, (r) => r.k <= 2 || r.k === 6);
     const commercial = k === 1 || k === 7 || (k === 0 && nearMain && area > 70 && h1 < 0.75);
-    let upper, ground, tint, glassy = false;
+    let upper, ground, tint, glassy = false; const slat = k === 9 && b.mt === 'wood'; /* a wall of upright wooden slats (a fin on a front): ribbed and its own colour on every side, however narrow */
     if (k === 6) { upper = ground = STYLE.PARAPET; tint = lin('#cfccc4'); }
     else if (k === 8) { upper = STYLE.PANEL; ground = STYLE.CORRUGATED; tint = lin('#d5d8da'); }
-    else if (k === 9) { upper = h1 < 0.5 ? STYLE.BLANK : STYLE.CORRUGATED; ground = upper; tint = PAINT[Math.floor(h2 * 10)]; }
+    else if (k === 9) { upper = h1 < 0.5 && !slat ? STYLE.BLANK : STYLE.CORRUGATED; ground = upper; tint = PAINT[Math.floor(h2 * 10)]; }
     else if (k === 10) { upper = ground = STYLE.GRID; tint = lin('#d9d6ce'); }
     else if (k === 5) { upper = ground = h1 < 0.4 ? STYLE.STONE : STYLE.HERITAGE; tint = [lin('#f1ede2'), lin('#e9dfc8'), lin('#f5f3ee'), lin('#d9a183'), lin('#e6c58a')][Math.floor(h2 * 5)]; }
     else if (k === 4) { upper = h1 < 0.4 ? STYLE.SCHOOL : h1 < 0.58 ? STYLE.HERITAGE : h1 < 0.72 ? STYLE.STONE : STYLE.PLASTER; ground = upper; tint = [lin('#efe6cf'), lin('#f1eee6'), lin('#e6d3b6'), lin('#e9c98a'), lin('#c98f6f'), lin('#d98a62')][Math.floor(h2 * 6)]; }
@@ -108,8 +110,8 @@ export function buildBuildings(city, roads, wallMat, roofMat) {
       if (!isHole && L > 2.2) { nr = roads.nearest(mx + nx * 2, mz + nz * 2, 30, (r) => r.k <= 4 || r.k === 6); if (nr) { const tx = nr.px - mx, tz = nr.pz - mz, td = Math.hypot(tx, tz) || 1; front = (tx * nx + tz * nz) / td > 0.35; } }
       if (k === 6) { const nb = Math.max(1, Math.round(L / BAY)); quad(ax, az, bx, bz, top - 0.45, top, STYLE.PARAPET, 0, nb, 0.86, 1, nx, nz); continue; }
       const fit = bayFit(L); const narrow = L < 1.9 || fit.nb === 0; const uo = Math.floor(eh * 2), vo = Math.floor(eh * 7) % 2, gv = Math.floor(eh2 * 2);
-      let up = narrow ? STYLE.BLANK : upper, gr = narrow ? STYLE.BLANK : ground;
-      if (!front && !narrow && up !== STYLE.CURTAIN && k !== 5 && k !== 6 && k !== 8 && eh < 0.5) up = STYLE.BLANK;
+      let up = narrow && !slat ? STYLE.BLANK : upper, gr = narrow && !slat ? STYLE.BLANK : ground;
+      if (!front && !narrow && !slat && up !== STYLE.CURTAIN && k !== 5 && k !== 6 && k !== 8 && eh < 0.5) up = STYLE.BLANK;
       const shopFront = front && commercial && !narrow && gr === STYLE.SHOP_GLASS;
       if (!front && gr === STYLE.SHOP_GLASS) gr = eh < 0.7 ? STYLE.BLANK : STYLE.SHOP_SHUTTER;
       // texture coordinates along the wall: whole bays between uLo and uHi, plain wall outside them
@@ -175,26 +177,28 @@ export function buildBuildings(city, roads, wallMat, roofMat) {
       if (t < free.length && free[t][0] > 9 && h4 < 0.3 && !commercial && fits(free[t][1], free[t][2], 2.6)) addSolar(R, free[t][1], top, free[t][2], wang + (h3 < 0.5 ? 0 : Math.PI / 2));
       else if (t < free.length && free[t][0] > 3 && h4 > 0.55) addDish(R, free[t][1], top, free[t][2], 2.2 + h3 * 1.4);
     }
-  });
+  }
+  yield 'b2';
 
+  yield 'b3';
   // Shops the map names: each takes the nearest free name-board slot, the same way signs.js hands out its boards, so the room behind the glass is the trade on the board above it.
   { const slots = [], sg = new Grid(24);
     for (const f of fronts) { const nS = Math.max(1, Math.min(6, Math.floor(f.L / 4.2))), seg = f.L / nS; if (Math.min(3.6, seg - 0.4) < 1.6) continue; const mU = f.units ? f.units.length / nS : 0;
       for (let i = 0; i < nS; i++) { const t = (i + 0.5) / nS, sl = { x: f.ax + (f.bx - f.ax) * t, z: f.az + (f.bz - f.az) * t, unit: f.units ? f.units[i * mU + ((mU - 1) >> 1)] : null, place: null }; slots.push(sl); sg.add(sl, sl.x, sl.z, sl.x, sl.z); } }
     const want = [], tm2 = []; for (const p of city.places || []) { if (!(p[3] || p[4])) continue; let bd = 30, bs = null; for (const sl of sg.near(p[0], p[1], 30, tm2)) { const d = Math.hypot(sl.x - p[0], sl.z - p[1]); if (d < bd) { bd = d; bs = sl; } } if (bs) want.push({ p, d: bd }); }
-    want.sort((a, b) => a.d - b.d);
+    want.sort((a, b) => a.d - b.d); yield 'b4';
     for (const { p } of want) { let bd = 30, bs = null; for (const sl of sg.near(p[0], p[1], 30, tm2)) { if (sl.place) continue; const d = Math.hypot(sl.x - p[0], sl.z - p[1]); if (d < bd) { bd = d; bs = sl; } } if (!bs) continue; bs.place = p; const u = bs.unit; if (!u) continue;
       u.name = p[3] || p[4]; if (!(p[2] in TRADE_ROOM)) continue; u.trade = p[2]; if (u.closed) continue; u.room = TRADE_ROOM[p[2]]; const d = u.geo.a.fb.d; for (let q = 0; q < 4; q++) d[(u.vi + q) * 2 + 1] = u.room + u.frac; }
     for (const f of fronts) if (f.units) for (const u of f.units) { delete u.geo; delete u.vi; delete u.frac; } }
 
-  const chunks = []; const byCell = new Map();
-  for (const c of cells.values()) { const [cx, cz] = c.k.split(',').map(Number); const g = new THREE.Group();
-    if (!c.wall.empty) { const w = new THREE.Mesh(c.wall.build(), wallMat); w.castShadow = w.receiveShadow = true; g.add(w); }
-    if (!c.roof.empty) { const r = new THREE.Mesh(c.roof.build(), roofMat); r.castShadow = r.receiveShadow = true; g.add(r); }
-    g.userData = { cx, cz, x: x0 + (cx + 0.5) * cell, z: z0 + (cz + 0.5) * cell }; chunks.push(g); byCell.set(c.k, g); }
+  yield 'b5'; const chunks = []; const byCell = new Map();
+  for (const c of cells.values()) { yield 'b6'; const [cx, cz] = c.k.split(',').map(Number); const g = new THREE.Group(), gx = x0 + (cx + 0.5) * cell, gz = z0 + (cz + 0.5) * cell; g.position.set(gx, 0, gz); /* walls and roofs are stored from the middle of their cell */
+    if (!c.wall.empty) { const w = new THREE.Mesh(c.wall.build(gx, gz), wallMat); w.castShadow = w.receiveShadow = true; g.add(w); yield 'b7'; }
+    if (!c.roof.empty) { const r = new THREE.Mesh(c.roof.build(gx, gz), roofMat); r.castShadow = r.receiveShadow = true; g.add(r); }
+    g.userData = { cx, cz, x: gx, z: gz }; chunks.push(g); byCell.set(c.k, g); }
   // the solid wall fittings ride inside the same cell groups and hide themselves beyond about 210 m
-  const partCount = parts.count; let fallback = null;
-  for (const lod of parts.build(210)) { const k = Math.floor((lod.position.x - x0) / cell) + ',' + Math.floor((lod.position.z - z0) / cell); let g = byCell.get(k); if (!g) { if (!fallback) { fallback = chunks[0]; } g = fallback; } g.add(lod); }
+  yield 'b8'; const partCount = parts.count; let fallback = null;
+  for (const lod of yield* parts.buildSteps(210)) { const k = Math.floor((lod.position.x - x0) / cell) + ',' + Math.floor((lod.position.z - z0) / cell); let g = byCell.get(k); if (!g) { if (!fallback) { fallback = chunks[0]; } g = fallback; } lod.position.x -= g.position.x; lod.position.z -= g.position.z; g.add(lod); }
 
   return { chunks, grid, fronts, stats: { parts: partCount, partTriangles: parts.tris, balconyCopings: copings } };
 }

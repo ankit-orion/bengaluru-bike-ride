@@ -2,9 +2,8 @@ import { THREE, clamp, damp } from './core.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { makeGroundMaterials, surface, setAniso } from './materials.js';
 import { Roads } from './roads.js';
-import { buildGround } from './ground.js';
+import { makeGroundStore } from './ground.js';
 import { makeFacadeTextures, makeFacadeMaterial } from './facades.js';
-import { buildBuildings } from './buildings.js';
 import { makePost } from './post.js';
 
 const Q = new URLSearchParams(location.search);
@@ -55,24 +54,21 @@ async function loadSky() {
   window.__ride.sunDir = sunDir;
 }
 
+// The city comes in tiles (src/tiles.js). Here only the small index is read: where the tiles are, the names of the areas,
+// the metro. The streets, buildings and the rest arrive tile by tile once world2 has set up the things that build them.
 async function boot() {
-  say('Loading the map…'); const city = await (await fetch('/data/city.json')).json(); await tick();
+  const t0 = performance.now(); say('Loading the map…'); const index = await (await fetch('/data/index.json')).json(); await tick();
   const [,] = await Promise.all([loadSky()]);
-  say('Laying the streets…'); await tick();
-  const roads = new Roads(city); const gm = makeGroundMaterials();
-  { const ml = city.metro.lines; roads.metroNear = (x, z) => { for (const l of ml) for (let i = 0; i + 3 < l.length; i += 2) { const ax = l[i], az = l[i + 1], dx = l[i + 2] - ax, dz = l[i + 3] - az; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < 38) return true; } return false; }; }
-  const ground = buildGround(city, gm, roads); for (const c of ground.chunks) scene.add(c);
-  for (const m of roads.buildMarkings(city, gm.paint)) scene.add(m);
+  const meta = index.meta, city = { meta, named: index.named || [], suburbs: index.suburbs || [], metro: index.metro || { lines: [], stations: [] }, extra: index.extra || [], landmarks: [], places: [] };
+  const roads = new Roads(); const gm = makeGroundMaterials(); const store = makeGroundStore(meta), ground = { onRoad: store.onRoad, inWater: store.inWater, store };
   // far ground, so the horizon is not empty beyond the mapped area
-  const far = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6f7468 })); far.position.y = -1.5; scene.add(far);
-  say('Raising the buildings…'); await tick();
+  const far = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6f7468 })); far.position.y = -1.5; scene.add(far); state.farPlane = far;
   const ftex = makeFacadeTextures(Q.has('lowtex') ? 512 : 1024, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const wallMat = makeFacadeMaterial(ftex); const roofMat = surface('concrete045', { size: 5, macroAmt: 0.4 }); roofMat.vertexColors = true;
-  const bld = buildBuildings(city, roads, wallMat, roofMat); for (const c of bld.chunks) scene.add(c);
-  state.world = { city, roads, ground, bld }; state.chunks = [...ground.chunks, ...bld.chunks]; window.__ride.world = state.world;
-  const more = await import('./world2.js').catch((e) => { console.warn('world2 not loaded', e); return null; });
-  if (more) await more.extend({ scene, camera, renderer, state, city, roads, ground, bld, say, tick, sun, sunDir, Q, canvas });
-  say('Ride'); go.disabled = false; state.ready = true;
+  state.world = { city, roads, ground, index }; window.__ride.world = state.world; window.__ride.bootT0 = t0;
+  const more = await import('./world2.js');
+  await more.extend({ scene, camera, renderer, state, city, index, roads, ground, mats: { gm, wallMat, roofMat }, say, tick, sun, sunDir, Q, canvas });
+  say('Ride'); go.disabled = false; state.ready = true; window.__ride.bootMs = Math.round(performance.now() - t0);
 }
 
 // plain fly-about camera for looking at the city while it is being built (?fly)
@@ -92,7 +88,7 @@ function tickOnce(dt) {
     const k = fly.keys, sp = (k.ShiftLeft ? 240 : 60) * dt; if (k.KeyW) { fly.x += Math.sin(fly.yaw) * sp; fly.z -= Math.cos(fly.yaw) * sp; } if (k.KeyS) { fly.x -= Math.sin(fly.yaw) * sp; fly.z += Math.cos(fly.yaw) * sp; } if (k.KeyA) fly.yaw -= dt * 1.4; if (k.KeyD) fly.yaw += dt * 1.4; if (k.KeyQ) fly.y -= sp; if (k.KeyE) fly.y += sp; if (k.ArrowUp) fly.pitch += dt; if (k.ArrowDown) fly.pitch -= dt;
     camera.position.set(fly.x, fly.y, fly.z); camera.rotation.set(fly.pitch, -fly.yaw, 0, 'YXZ');
   }
-  skyHaze.position.copy(camera.position);
+  skyHaze.position.copy(camera.position); if (state.farPlane) { state.farPlane.position.x = camera.position.x; state.farPlane.position.z = camera.position.z; }
   { const hy = Math.min(1, Math.max(0, (camera.position.y - 15) / 250)); scene.fog.density = 0.0012 + (0.00034 - 0.0012) * hy; }
   // shadow box follows the eye
   const c = camera.position; if (sun.userData.cx !== undefined) sun.target.position.set(sun.userData.cx, 0, sun.userData.cz); else sun.target.position.set(c.x, 0, c.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, sun.userData.dist || 400); sun.target.updateMatrixWorld();

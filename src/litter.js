@@ -49,9 +49,10 @@ export function buildLitter({ roads, ground, trees }) {
     const m = new THREE.Mesh(g, mat); m.position.set(c.x, 0, c.z); m.receiveShadow = true; return m; };
   let tick = 0;
   const drop = (k, c) => { if (c.mesh) { group.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; live--; } cells.delete(k); };
-  const update = (camera) => { if (tick++ % 12) return; const cx = camera.position.x, cz = camera.position.z, low = camera.position.y < 70; let built = 0;
-    if (low) for (let gx = Math.floor((cx - 150) / CELL); gx <= Math.floor((cx + 150) / CELL); gx++) for (let gz = Math.floor((cz - 150) / CELL); gz <= Math.floor((cz + 150) / CELL); gz++) { const k = gx + ',' + gz; if (cells.has(k) || built >= 3 || Math.hypot((gx + 0.5) * CELL - cx, (gz + 0.5) * CELL - cz) >= 150) continue; const c = sample(gx, gz); cells.set(k, c); if (c.d.length) { c.mesh = lay(c); group.add(c.mesh); live++; built++; } }
-    for (const [k, c] of cells) { const d = Math.hypot(c.x - cx, c.z - cz); if (!low || d > 260) drop(k, c); else if (c.mesh) c.mesh.visible = d < 135; } };
+  /* one square of leaves every fourth frame (it was three in one frame every twelfth: the same leaves in the same time, without the hitch) */
+  const update = (camera) => { if (tick++ % 4) return; const cx = camera.position.x, cz = camera.position.z, low = camera.position.y < 70; let built = 0, looked = 0;
+    if (low) for (let gx = Math.floor((cx - 150) / CELL); gx <= Math.floor((cx + 150) / CELL); gx++) for (let gz = Math.floor((cz - 150) / CELL); gz <= Math.floor((cz + 150) / CELL); gz++) { const k = gx + ',' + gz; if (cells.has(k) || built >= 1 || looked >= 8 || Math.hypot((gx + 0.5) * CELL - cx, (gz + 0.5) * CELL - cz) >= 150) continue; const c = sample(gx, gz); cells.set(k, c); looked++; if (c.d.length) { c.mesh = lay(c); group.add(c.mesh); live++; built++; } }
+    if (tick % 12 === 1) for (const [k, c] of cells) { const d = Math.hypot(c.x - cx, c.z - cz); if (!low || d > 260) drop(k, c); else if (c.mesh) c.mesh.visible = d < 135; } };
   // the streets or the trees round here have changed (a tile came or went): start again
   const reset = (rect = null) => { for (const [k, c] of [...cells]) if (!rect || (c.x > rect.x0 - 48 && c.x < rect.x1 + 48 && c.z > rect.z0 - 48 && c.z < rect.z1 + 48)) drop(k, c); };
   return { group, update, reset, get live() { return live; }, get cells() { return cells.size; }, get samples() { return samples; } };

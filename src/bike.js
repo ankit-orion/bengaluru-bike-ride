@@ -3,6 +3,9 @@ import { KERB, WATER_Y } from './ground.js';
 import { makeBike } from './bikemodel.js';
 import { loadRider } from './rider.js';
 import * as BG from './bikegeom.js';
+// A phone held upright: the angle is measured top to bottom, so the same number shows a narrow slice of the street. Open it up
+// until the picture is as wide as on a screen 1.2 times wider than tall, but never past 96 degrees, where the edges stretch.
+export function tallFov(fov, aspect) { if (!(aspect < 1.2)) return fov; return Math.min(96, 2 * Math.atan(Math.tan(fov * Math.PI / 360) * 1.2 / aspect) * 180 / Math.PI); }
 import { makeSolid } from './physics.js';
 import { RIDES, makeMotor } from './rides.js';
 
@@ -24,7 +27,7 @@ export class Bike {
     addEventListener('keydown', (e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; this.keys[e.code] = true; if (this.enabled && GAME_KEYS.has(e.code)) e.preventDefault(); if ((e.code === 'KeyV' || e.code === 'KeyC') && this.enabled && !e.repeat) this.toggleView(); if (this.enabled && !e.repeat && /^Digit[123]$/.test(e.code)) this.setRide(['cycle', 'moto', 'car'][+e.code.slice(5) - 1], true); if (e.code === 'Space' && this.enabled) { this.events.push('bell'); e.preventDefault(); } if (e.code.startsWith('Arrow')) e.preventDefault(); });
     addEventListener('keyup', (e) => { this.keys[e.code] = false; }); addEventListener('blur', () => { this.keys = {}; });
     let drag = null;
-    el.addEventListener('pointerdown', (e) => { if (!this.enabled) return; if (e.pointerType === 'touch') { this.touch = { id: e.pointerId, x0: e.clientX, x: e.clientX, y0: e.clientY, y: e.clientY }; } else { drag = { x: e.clientX, y: e.clientY }; } el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointerdown', (e) => { if (!this.enabled) return; if (e.pointerType === 'touch' && !this.pad) { this.touch = { id: e.pointerId, x0: e.clientX, x: e.clientX, y0: e.clientY, y: e.clientY }; } else { drag = { x: e.clientX, y: e.clientY }; } el.setPointerCapture(e.pointerId); });
     el.addEventListener('pointermove', (e) => { if (this.touch && e.pointerId === this.touch.id) { this.touch.x = e.clientX; this.touch.y = e.clientY; } else if (drag) { this.lookYaw = clamp(this.lookYaw + (e.clientX - drag.x) * 0.0045, -2.4, 2.4); this.lookPitch = clamp(this.lookPitch - (e.clientY - drag.y) * 0.0035, -0.9, 0.75); drag.x = e.clientX; drag.y = e.clientY; this.lookIdle = 0; } });
     const end = (e) => { if (this.touch && e.pointerId === this.touch.id) this.touch = null; drag = null; }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   }
@@ -185,6 +188,7 @@ export class Bike {
       const bob = (motor ? 0 : Math.sin(this.dist * 2.1) * 0.006 * Math.min(1, this.v / 3)) + this.bump * 0.03 * Math.sin(this.ctx.state.t * 40), e = this.eye, cl = Math.cos(this.lean), sl = Math.sin(this.lean), ey = e[1] * cl + e[0] * sl, ex = e[0] * cl - e[1] * sl, ez = e[2];
       cam.position.set(this.x + ex * ch - ez * sh, this.y + ey + bob, this.z + ex * sh + ez * ch); cam.rotation.set(R.pitch + this.lookPitch, -this.h - this.lookYaw, this.lean * (motor && !R.leanMax ? 1 : 0.55), 'YXZ'); fov = R.fov + (motor ? Math.min(14, Math.max(0, this.v) * 0.19) : Math.min(8, this.v * 0.7));
     }
+    fov = tallFov(fov, cam.aspect);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 3, dt); cam.updateProjectionMatrix(); }
   }
 }

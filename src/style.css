@@ -63,3 +63,52 @@ html,body{margin:0;height:100%;background:#0b0d10;overflow:hidden;font:500 15px/
 #madeby span{display:flex;flex-direction:column;line-height:1.15}
 #madeby small{font-size:13px;opacity:.7}#madeby b{font-size:24px;letter-spacing:-.01em}#madeby i{font-style:normal;font-size:15px;opacity:.85}
 @media (max-width:900px){#madeby{right:16px;bottom:auto;top:16px;padding:8px 16px 8px 8px;gap:10px}#madeby img{width:40px;height:40px}#madeby b{font-size:16px}#madeby small,#madeby i{font-size:11px}}
+
+/* phones and tablets: buttons to ride with, and the readouts moved clear of them and of the notch */
+#pad{position:absolute;inset:0;pointer-events:none;text-shadow:none}
+#pad[hidden]{display:none}
+#pad>*{pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+#steer{position:absolute;left:calc(14px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom));display:flex;width:160px;height:76px;border-radius:20px;background:#0b0d1085;border:1px solid #ffffff55;backdrop-filter:blur(6px);overflow:hidden}
+#steer span{flex:1;display:flex;align-items:center;justify-content:center;color:#fff}
+#steer span+span{border-left:1px solid #ffffff33}
+#steer span.on{background:#ffffff45}
+#steer svg{width:28px;height:28px;display:block}
+#pad button{position:absolute;margin:0;padding:0;font-family:inherit;font-weight:700;font-size:14px;line-height:1;color:#fff;background:#0b0d1085;border:1px solid #ffffff55;backdrop-filter:blur(6px)}
+#pad button.on{background:#ffffff45}
+#goBtn{right:calc(14px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));width:86px;height:86px;border-radius:50%}
+#pad #goBtn{background:#fffffff0;color:#0b0d10;border-color:#fff;font-size:17px}
+#pad #goBtn.on{background:#cfd3d8}
+#brakeBtn{right:calc(112px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));width:68px;height:68px;border-radius:50%}
+#hornBtn{left:calc(14px + env(safe-area-inset-left));bottom:calc(110px + env(safe-area-inset-bottom));width:68px;height:44px;border-radius:12px}
+.touch #keys,.touch #focusNote{display:none!important}
+.touch #place{left:calc(16px + env(safe-area-inset-left));top:calc(14px + env(safe-area-inset-top));max-width:calc(100vw - 168px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+.touch #area,.touch #street,.touch #streetKn,.touch #near{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.touch #street{font-size:22px}.touch #streetKn{font-size:16px}.touch #area{font-size:11px}
+.touch #near{left:calc(16px + env(safe-area-inset-left));top:calc(92px + env(safe-area-inset-top));font-size:13px;max-width:calc(100vw - 168px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+.touch #map{right:calc(14px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));width:116px;height:116px}
+.touch #mapBtn,.touch #viewBtn{right:calc(14px + env(safe-area-inset-right));bottom:auto;padding:11px 13px;-webkit-tap-highlight-color:transparent}
+.touch #mapBtn{top:calc(142px + env(safe-area-inset-top))}
+.touch #viewBtn{top:calc(188px + env(safe-area-inset-top))}
+.touch #speed{right:calc(18px + env(safe-area-inset-right));bottom:calc(120px + env(safe-area-inset-bottom));font-size:36px}
+.touch #speed small{font-size:13px}
+.touch #placeCard{box-sizing:border-box;left:calc(12px + env(safe-area-inset-left));bottom:calc(172px + env(safe-area-inset-bottom));max-width:min(360px,calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
+.touch #placeCard .ky{display:none}
+.touch #bigmap .tools{right:calc(20px + env(safe-area-inset-right));bottom:calc(58px + env(safe-area-inset-bottom))}
+.touch #bigmap .x{right:calc(20px + env(safe-area-inset-right));top:calc(16px + env(safe-area-inset-top))}
+.touch #bigmap .bar{left:calc(20px + env(safe-area-inset-left));top:calc(18px + env(safe-area-inset-top))}
+#coverBox{padding-left:max(56px,env(safe-area-inset-left));padding-bottom:max(56px,env(safe-area-inset-bottom))}
+@media (max-width:700px){#coverBox{padding-left:max(24px,env(safe-area-inset-left));padding-right:max(24px,env(safe-area-inset-right));padding-bottom:max(40px,calc(18px + env(safe-area-inset-bottom)))}}
+/* a phone on its side: little height, so the start screen is set tighter and the place card sits between the two thumbs */
+@media (orientation:landscape) and (max-height:520px){
+#cover h1{font-size:30px;margin-bottom:6px}#coverSub{font-size:14px;margin-bottom:12px}#pick{margin-bottom:12px}#pick .pic{height:44px}#go{font-size:15px;padding:11px 24px}#credit{font-size:10px;margin-top:10px}
+#coverBox{padding-left:max(28px,calc(12px + env(safe-area-inset-left)));padding-bottom:max(18px,env(safe-area-inset-bottom));max-width:520px}
+#madeby{top:12px;right:max(16px,env(safe-area-inset-right))}
+.touch #map{width:92px;height:92px;top:calc(10px + env(safe-area-inset-top))}
+.touch #mapBtn{top:calc(10px + env(safe-area-inset-top));right:calc(118px + env(safe-area-inset-right))}
+.touch #viewBtn{top:calc(54px + env(safe-area-inset-top));right:calc(118px + env(safe-area-inset-right))}
+.touch #place{top:calc(10px + env(safe-area-inset-top));max-width:46vw}.touch #near{top:calc(86px + env(safe-area-inset-top));max-width:46vw}
+#steer{bottom:calc(14px + env(safe-area-inset-bottom));height:70px}#goBtn,#brakeBtn{bottom:calc(14px + env(safe-area-inset-bottom))}#hornBtn{bottom:calc(94px + env(safe-area-inset-bottom))}
+.touch #speed{bottom:calc(106px + env(safe-area-inset-bottom));font-size:32px}
+.touch #placeCard{left:calc(188px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom));max-width:calc(100vw - 404px - env(safe-area-inset-left) - env(safe-area-inset-right));padding:9px 12px}
+.touch #placeCard .pa{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+}

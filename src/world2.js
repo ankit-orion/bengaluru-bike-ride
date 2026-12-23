@@ -6,6 +6,8 @@ import { makeProps } from './props.js';
 import { makeTiles } from './tiles.js';
 import { Bike } from './bike.js';
 import { makeBigMap } from './bigmap.js';
+import { TOUCH, PHONE } from './device.js';
+import { makeTouchPad } from './touchpad.js';
 import { makePlaceCard } from './placecard.js';
 import { waterTime } from './materials.js';
 import { RIDES, RIDE_IDS, ridePictures } from './rides.js';
@@ -26,7 +28,7 @@ export async function extend(ctx) {
   if (W.grass) { for (const c of W.grass.chunks) scene.add(c); state.chunks.push(...W.grass.chunks); }
   if (Q.get('litter') !== '0') { const litter = await import('./litter.js').then((m) => m.buildLitter({ roads, ground, trees: W.trees })).catch((e) => { console.warn('litter not loaded:', e.message); return null; }); if (litter) { scene.add(litter.group); W.litter = litter; } }
   W.metro = buildMetro(city); scene.add(W.metro.group); roads.metroNear = (x, z) => W.metro.near(x, z, 38);
-  const signs = makeSigns(city.meta, Q.has('lowtex')); W.signs = signs; const props = makeProps();
+  const signs = makeSigns(city.meta, Q.has('lowtex') || PHONE); W.signs = signs; const props = makeProps();
   const far = buildFar(city); scene.add(far.group); W.far = far;
   say('Getting poles, wires and carts ready…'); await tick();
   const clutter = Q.get('clutter') === '0' ? null : await import('./clutter.js').then((m) => m.makeClutter({ meta: city.meta, uniforms })).catch((e) => { console.warn('clutter not loaded:', e.message); return null; });
@@ -47,6 +49,7 @@ export async function extend(ctx) {
   window.__ride.audio = audio;
   // ---------- the bike, and where the ride begins: the Brigade Road end of Church Street, facing west ----------
   const bike = new Bike(W); W.bike = bike; window.__ride.bike = bike;
+  if (TOUCH) makeTouchPad({ bike });
   { const vb = document.getElementById('viewBtn'); if (vb) { const lab = () => { vb.textContent = bike.view === 'tpp' ? 'View: behind' : bike.ride && bike.ride.kind === 'supercar' ? 'View: driver' : 'View: rider'; }; bike.viewLabel = lab; lab(); bike.onView = lab; vb.addEventListener('click', () => { if (bike.enabled) bike.toggleView(); vb.blur(); }); } }
   { let best = null; for (const r of roads.list) if (r.name === 'Church Street') for (let i = 0; i < r.p.length; i += 2) if (!best || r.p[i] > best.x) best = { x: r.p[i], z: r.p[i + 1], r, i: i / 2 };
     if (!best) { const r = roads.list.find((q) => q.name === 'Mahatma Gandhi Road') || roads.list.find((q) => q.k <= 3 && q.len > 40) || roads.list[0]; best = { x: r.p[0], z: r.p[1], r, i: 0 }; }
@@ -115,7 +118,7 @@ export async function extend(ctx) {
   if (!Q.has('fly')) state.update = (dt) => {
     if (bigmap && bigmap.open) return; // the ride waits while the map is open
     uniforms.uTime.value += dt; waterTime.value = uniforms.uTime.value; W.metro.update(dt, camera);
-    { const fx = Math.sin(bike.h), fz = -Math.cos(bike.h), ride = state.mode === 'ride'; tiles.update(bike.x, bike.z, ride ? fx * bike.v : 0, ride ? fz * bike.v : 0, ride ? { radius: 1300, budget: held ? 30 : 5 } : { radius: 1500, budget: 12 }); }
+    { const fx = Math.sin(bike.h), fz = -Math.cos(bike.h), ride = state.mode === 'ride'; tiles.update(bike.x, bike.z, ride ? fx * bike.v : 0, ride ? fz * bike.v : 0, ride ? { radius: PHONE ? 950 : 1300, budget: held ? 30 : 5 } : { radius: 1500, budget: 12 }); }
     if (state.mode === 'intro') {
       const a = state.t * 0.03 + 0.6, rad = 560, h = 330; camera.position.set(bike.x + Math.cos(a) * rad, h, bike.z + Math.sin(a) * rad * 0.8); camera.lookAt(bike.x - 40, 0, bike.z); camera.fov = 52; camera.near = 14; camera.updateProjectionMatrix(); if (window.__ride.post) window.__ride.post.smooth = 0.86; state.view = 3200; setShadow(820); sun.userData.cx = bike.x - 40; sun.userData.cz = bike.z;
     } else if (state.mode === 'land') {
@@ -127,7 +130,7 @@ export async function extend(ctx) {
       sun.userData.cx = undefined; if (camera.near !== 0.08) { camera.near = 0.08; camera.updateProjectionMatrix(); if (window.__ride.post) window.__ride.post.smooth = 0; }
       /* the streets just ahead are still being built (a fast ride into a part of the city that has not arrived): the ride waits at the edge rather than run onto nothing */
       { const fx = Math.sin(bike.h), fz = -Math.cos(bike.h), la = (bike.v < 0 ? -1 : 1) * (6 + Math.abs(bike.v) * 0.25), was = held; held = !tiles.ready(bike.x + fx * la, bike.z + fz * la) || !tiles.ready(bike.x, bike.z); if (held && !was) { tiles.stats.held++; if (sayEl) { sayEl.textContent = 'Loading the streets ahead…'; sayEl.hidden = false; clearTimeout(sayT); } } else if (!held && was && sayEl) sayEl.hidden = true; }
-      if (!held) bike.update(dt); bike.applyCamera(camera, dt); state.view = 1500; setShadow(115); updateHud(dt); sinkFade(); if (pcard) pcard.update(dt, bike.x, bike.z, bike.h, bike.v, camera);
+      if (!held) bike.update(dt); bike.applyCamera(camera, dt); state.view = PHONE ? 1100 : 1500; setShadow(115); updateHud(dt); sinkFade(); if (pcard) pcard.update(dt, bike.x, bike.z, bike.h, bike.v, camera);
     }
     if (clutter) clutter.update(dt, camera); if (W.litter) W.litter.update(camera);
     if (traffic) traffic.update(dt, bike, camera);

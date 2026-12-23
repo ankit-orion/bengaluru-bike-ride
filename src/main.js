@@ -5,6 +5,7 @@ import { Roads } from './roads.js';
 import { makeGroundStore } from './ground.js';
 import { makeFacadeTextures, makeFacadeMaterial } from './facades.js';
 import { makePost } from './post.js';
+import { PHONE } from './device.js';
 
 const Q = new URLSearchParams(location.search);
 const canvas = document.getElementById('view');
@@ -63,7 +64,7 @@ async function boot() {
   const roads = new Roads(); const gm = makeGroundMaterials(); const store = makeGroundStore(meta), ground = { onRoad: store.onRoad, inWater: store.inWater, store };
   // far ground, so the horizon is not empty beyond the mapped area
   const far = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6f7468 })); far.position.y = -1.5; scene.add(far); state.farPlane = far;
-  const ftex = makeFacadeTextures(Q.has('lowtex') ? 512 : 1024, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const ftex = makeFacadeTextures(Q.has('lowtex') || PHONE ? 512 : 1024, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const wallMat = makeFacadeMaterial(ftex); const roofMat = surface('concrete045', { size: 5, macroAmt: 0.4 }); roofMat.vertexColors = true;
   state.world = { city, roads, ground, index }; window.__ride.world = state.world; window.__ride.bootT0 = t0;
   const more = await import('./world2.js');

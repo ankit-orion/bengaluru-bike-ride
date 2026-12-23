@@ -1,6 +1,6 @@
 # Bengaluru ride
 
-A ride through central Bengaluru in the browser: MG Road, Church Street, Brigade Road, Cubbon Park and about five kilometres around them. You can ride a cycle, a motorbike or a supercar, from the rider's eyes or from behind.
+A ride through Bengaluru in the browser. The map is the real city: 50 km across, centred on HSR Layout, with every street, building outline and named place that OpenStreetMap has for it. You can ride a cycle, a motorbike or a supercar, from the rider's eyes or from behind. Ride past a shop, a bank or a mall and its real name comes up with a link to its website; open the map to search for any street, area or place and be put down there.
 
 ## Run it
 
@@ -9,11 +9,41 @@ npm install
 npm run dev
 ```
 
-`npm run build` writes the site to `dist/`. `npm run data` rebuilds the city from the OpenStreetMap extract in `data/`.
+`npm run build` writes the site to `dist/`.
+
+The city is kept as tiles: `public/data/tiles/` has one small binary file for every square of about two kilometres, `public/data/index.json` says what the whole city is, `public/data/overview.tile` is the light copy the big map draws, and `public/data/search.json` lists every named place and street for the map's search box. The game fetches only the tiles round the rider and lets go of the ones left behind, so the load time stays the same however big the map is.
+
+To build the map from scratch:
+
+```bash
+node --max-old-space-size=8192 pipeline/pbf.mjs
+```
+
+cuts the 50 km square out of a bulk OpenStreetMap file (`data/osm_extract/southern-zone.osm.pbf`, from Geofabrik) into `data/raw_25km`.
+
+```bash
+node pipeline/brands.mjs
+```
+
+works out the website of each brand (a Domino's branch with no website of its own gets the one most Domino's branches give).
+
+```bash
+RAW=raw_25km node --max-old-space-size=12000 pipeline/build.mjs
+```
+
+builds the tiles and reads every one back to check that nothing was lost. It needs about 9 GB of memory and 15 minutes.
+
+```bash
+node pipeline/placeindex.mjs
+```
+
+makes the search list. The raw map files are not in the repository; the built tiles are.
+
+Each named place in a tile carries what the map records for it: what it is, its website, brand, phone, opening hours and address. Places the map does not have are added by hand in `data/extra_places.json`, and what some buildings look like in `data/building_looks.json`.
 
 ## Controls
 
-W throttle, S brake (hold to reverse), A and D steer, Space horn, V changes the view, T opens the map (click a place to go there), M sound, 1 2 3 change the ride, drag to look around.
+W throttle, S brake (hold to reverse), A and D steer, Space horn, V changes the view, T opens the map (click a place to go there, or search by name), O opens the website of the place shown, M sound, 1 2 3 change the ride, drag to look around.
 
 ## Where things come from
 

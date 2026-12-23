@@ -107,7 +107,7 @@ export class Bike {
       // two wheels answer the bars at once (as tightly as the steering allows at low speed, as the tyres allow at speed) and lean over by what
       // that turn needs, quickly and without swinging past it, so the machine never keeps turning after the bars are let go
       om = this.steer * Math.min(av / R.rmin, R.alat / Math.max(av, 0.5)) * (this.v < 0 ? -1 : 1) + this.steer * R.spot * (this.touching > 0 ? 2.2 : 1) * Math.max(0, 1 - av / 1.5) * (this.v < -0.05 ? -1 : 1); latA = om * this.v;
-      const dn = this.down, cmd = dn && !dn.up ? dn.lean : -clamp(Math.atan((om * av) / 9.81), -R.leanMax, R.leanMax), lw = dn ? (dn.up ? 4.5 : 10) : R.leanW, k = lw * lw; this.leanV += ((cmd - this.lean) * k - this.leanV * 2 * R.leanZ * lw) * dt; this.lean += this.leanV * dt; if (dn) om = 0; { const lim = R.leanMax + 0.02; if (Math.abs(this.lean) > lim) { this.lean = Math.sign(this.lean) * lim; if (this.leanV * this.lean > 0) this.leanV *= -0.2; /* its lowest parts would touch the road beyond this */ } }
+      const dn = this.down, cmd = dn && !dn.up ? dn.lean : -clamp(Math.atan((om * av) / 9.81), -R.leanMax, R.leanMax) + (R.kind || dn ? 0 : (this.stand || 0) * 0.13) /* stopped, the cycle rests over on the rider's left foot */, lw = dn ? (dn.up ? 4.5 : 10) : R.leanW, k = lw * lw; this.leanV += ((cmd - this.lean) * k - this.leanV * 2 * R.leanZ * lw) * dt; this.lean += this.leanV * dt; if (dn) om = 0; { const lim = R.leanMax + 0.02; if (Math.abs(this.lean) > lim) { this.lean = Math.sign(this.lean) * lim; if (this.leanV * this.lean > 0) this.leanV *= -0.2; /* its lowest parts would touch the road beyond this */ } }
       this.delta = clamp(Math.atan2(R.wb * om * (this.v < 0 ? -1 : 1), Math.max(av, 1.2)) + this.steer * 0.3 * Math.max(0, 1 - av / 1.2), -R.barMax, R.barMax);
     }
     this.yawRate = om; if (this.v > 0) this.v = Math.max(0, this.v - R.scrub * Math.abs(latA) * dt);
@@ -176,10 +176,16 @@ export class Bike {
     // the cranks turn only while pedalling; coasting, the feet settle level
     const tip = Math.abs(this.lean) > 0.16; if (thr && this.v > 0.25 && !tip) this.crank += (0.5 + 0.105 * this.v) * 6.2832 * dt; else if (tip) { const up = this.lean > 0 ? Math.PI : 0, lv = Math.round((this.crank - up) / 6.2832) * 6.2832 + up; this.crank = damp(this.crank, lv, 9, dt); /* leaning: the inside pedal is held at the top, as a rider does in a turn */ } else { const lv = Math.round((this.crank - 1.5708) / Math.PI) * Math.PI + 1.5708; this.crank = damp(this.crank, lv, 3.5, dt); }
     // pose the cycle and the rider
-    const m = this.model; m.root.rotation.z = this.lean;
+    // Stopped for a moment, the rider puts the left foot down; it is back on its pedal as the cycle pushes off. Pedalling hard from low speed rocks the
+    // cycle from side to side under the rider. The head turns into a bend, stays nearer upright than the cycle, and looks about while waiting.
+    this.stillT = Math.abs(this.v) < 0.3 && !thr && !this.down ? (this.stillT || 0) + dt : 0; const wait = this.stillT > 0.25;
+    this.stand = damp(this.stand || 0, wait ? 1 : 0, wait ? 5 : 9, dt);
+    this.rockA = damp(this.rockA || 0, thr && this.v > 0.25 && !tip ? clamp(1.15 - this.v / 8, 0.2, 1) : 0, 5, dt);
+    this.headLook = damp(this.headLook || 0, this.stillT > 1.2 ? Math.sin((this.stillT - 1.2) * 0.75) * 0.6 : clamp((this.yawRate || 0) * 0.6, -0.5, 0.5), 3.5, dt);
+    const m = this.model; m.root.rotation.z = this.lean + Math.sin(this.crank) * 0.028 * this.rockA;
     const sd = clamp(-this.delta, -BG.STEER_MAX, BG.STEER_MAX); this.steerAngle = sd; m.steer.rotation.y = sd; m.frontWheel.rotation.x = -this.wheelSpin; m.rearWheel.rotation.x = -this.wheelSpin; m.crank.rotation.x = -this.crank;
     m.pedals.forEach((p, i) => { const ph = this.crank + i * Math.PI; p.rotation.x = this.crank - (14 + 11 * Math.sin(ph - 2.3)) * 0.01745; });
-    if (this.rider) this.rider.update({ crank: this.crank, steer: sd });
+    if (this.rider) this.rider.update({ crank: this.crank, steer: sd, look: this.headLook, level: this.lean * 0.6, foot: this.stand, at: [this.x, this.y, this.z, Math.sin(this.h), -Math.cos(this.h)] });
   }
   // the camera: at the rider's eyes, or following a few metres behind and above
   applyCamera(cam, dt) {
@@ -192,8 +198,8 @@ export class Bike {
       this.camDist = d < this.camDist ? d : damp(this.camDist, d, 2.5, dt); d = this.camDist;
       cam.position.set(fx - sy * cp * d, Math.max(this.y + 0.35, fy + sp * d + 0.25), fz + cy * cp * d); cam.up.set(0, 1, 0); cam.lookAt(fx + sy * C.look, fy + 0.3, fz - cy * C.look); fov = C.fov + (motor ? Math.min(16, Math.max(0, this.v) * 0.22) : Math.min(9, Math.max(0, this.v) * 0.75));
     } else {
-      const bob = (motor ? 0 : Math.sin(this.dist * 2.1) * 0.006 * Math.min(1, this.v / 3)) + this.bump * 0.03 * Math.sin(this.ctx.state.t * 40), e = this.eye, cl = Math.cos(this.lean), sl = Math.sin(this.lean), ey = e[1] * cl + e[0] * sl, ex = e[0] * cl - e[1] * sl, ez = e[2];
-      cam.position.set(this.x + ex * ch - ez * sh, this.y + ey + bob, this.z + ex * sh + ez * ch); cam.rotation.set(R.pitch + this.lookPitch + (this.slope || 0) * Math.cos(this.lookYaw), -this.h - this.lookYaw, this.lean * (motor && !R.leanMax ? 1 : 0.55), 'YXZ'); fov = R.fov + (motor ? Math.min(14, Math.max(0, this.v) * 0.19) : Math.min(8, this.v * 0.7));
+      const tl = motor ? 0 : (this.turnLook = damp(this.turnLook || 0, this.v > 1 ? clamp((this.yawRate || 0) * 0.14, -0.1, 0.1) : 0, 4, dt)) /* the eyes lead a little into a bend */, rk = motor ? 0 : this.rockA || 0, bob = (motor ? 0 : Math.sin(this.dist * 2.1) * 0.004 * Math.min(1, this.v / 3) + Math.sin(this.crank * 2) * 0.007 * rk) + this.bump * 0.03 * Math.sin(this.ctx.state.t * 40), e = this.eye, cl = Math.cos(this.lean), sl = Math.sin(this.lean), ey = e[1] * cl + e[0] * sl, ex = e[0] * cl - e[1] * sl + Math.sin(this.crank) * 0.012 * rk, ez = e[2];
+      cam.position.set(this.x + ex * ch - ez * sh, this.y + ey + bob, this.z + ex * sh + ez * ch); cam.rotation.set(R.pitch + this.lookPitch + (this.slope || 0) * Math.cos(this.lookYaw), -this.h - this.lookYaw - tl, this.lean * (motor && !R.leanMax ? 1 : 0.55), 'YXZ'); fov = R.fov + (motor ? Math.min(14, Math.max(0, this.v) * 0.19) : Math.min(8, this.v * 0.7));
     }
     fov = tallFov(fov, cam.aspect);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 3, dt); cam.updateProjectionMatrix(); }

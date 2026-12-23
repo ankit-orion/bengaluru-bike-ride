@@ -114,15 +114,35 @@ export async function loadRider(base = '/rider/') {
   const poses = arr('poses'), anim = meta.animated.map((i) => nodes[i]), na = anim.length, stride = na * 4 + 6, bip = nodes[0], NPH = meta.phases, NST = meta.steers;
   const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion(), qd = new THREE.Quaternion(), TAU = Math.PI * 2;
   let headOn = true;
+  const neck = byName.get('Bip01_Neck'), legL = [byName.get('Bip01_L_Thigh'), byName.get('Bip01_L_Calf'), byName.get('Bip01_L_Foot')];
+  const Qp = new THREE.Quaternion(), Qr = new THREE.Quaternion(), fV = new THREE.Vector3(), rV = new THREE.Vector3(), Gp = new THREE.Vector3(), Tg = new THREE.Vector3(), Kn = new THREE.Vector3(), Mt = new THREE.Matrix4(), Mc = new THREE.Matrix4(), Mfo = new THREE.Matrix4();
+  const turnWorld = (bone, q) => { bone.parent.getWorldQuaternion(Qp); bone.quaternion.premultiply(Qp).premultiply(q).premultiply(Qp.invert()); }; // turn a bone by a rotation given in the world's frame
   const api = { group, mesh, meta, helmet, eye: meta.eye, extras, // extras: add it beside `group` (it is in the bike's own frame)
     // crank: radians (0: right pedal at the top). steer: radians of bar turn. Blends the four stored poses around that point.
-    update({ crank = 0, steer = 0 } = {}) {
+    // look: radians the head is turned to the right. level: radians the head is rolled back upright. foot: 0..1, how far the left foot is down on the road;
+    // at: where the cycle stands and which way it faces [x, y, z, forward x, forward z], needed for the foot.
+    update({ crank = 0, steer = 0, look = 0, level = 0, foot = 0, at = null } = {}) {
+      for (const b of legL) b.matrixAutoUpdate = true;
       const fp = (((crank % TAU) + TAU) % TAU) / TAU * NPH, p0 = Math.floor(fp) % NPH, p1 = (p0 + 1) % NPH, tp = fp - Math.floor(fp);
       const fs = Math.min(NST - 1, Math.max(0, (steer / meta.steerMax * 0.5 + 0.5) * (NST - 1))), s0 = Math.min(NST - 2, Math.floor(fs)), s1 = s0 + 1, ts = fs - s0;
       const o00 = (s0 * NPH + p0) * stride, o01 = (s0 * NPH + p1) * stride, o10 = (s1 * NPH + p0) * stride, o11 = (s1 * NPH + p1) * stride;
       for (let i = 0; i < na; i++) { const k = i * 4; qa.fromArray(poses, o00 + k); qb.fromArray(poses, o01 + k); qc.fromArray(poses, o10 + k); qd.fromArray(poses, o11 + k); qa.slerp(qb, tp); qc.slerp(qd, tp); anim[i].quaternion.copy(qa.slerp(qc, ts)); }
       const k = na * 4, L = (j) => { const a = poses[o00 + k + j] + (poses[o01 + k + j] - poses[o00 + k + j]) * tp, b = poses[o10 + k + j] + (poses[o11 + k + j] - poses[o10 + k + j]) * tp; return a + (b - a) * ts; };
       bip.position.set(L(0), L(1), L(2)); off.position.set(-L(3), -L(4), -L(5));
+      if (group.parent && at && (look || level)) { // the head leads into a turn and stays nearer upright than the cycle does; the neck does part of the turning
+        fV.set(at[3], 0, at[4]); group.parent.updateWorldMatrix(true, false);
+        turnWorld(neck, Qr.setFromAxisAngle(UP, -look * 0.4)); turnWorld(headBone, Qr.setFromAxisAngle(UP, -look * 0.6)); if (level) turnWorld(headBone, Qr.setFromAxisAngle(fV, level)); }
+      if (group.parent && at && foot > 0.002) { // stopped: the left leg leaves its pedal and reaches for the road beside the cycle, the foot flat on the ground
+        const P = group.parent, th = legL[0], ca = legL[1], ft = legL[2]; P.updateWorldMatrix(true, false); group.updateMatrixWorld(true);
+        S0.setFromMatrixPosition(th.matrixWorld); E0.setFromMatrixPosition(ca.matrixWorld); W0.setFromMatrixPosition(ft.matrixWorld); fV.set(at[3], 0, at[4]); rV.set(-at[4], 0, at[3]);
+        const s = foot * foot * (3 - 2 * foot), along = (S0.x - at[0]) * at[3] + (S0.z - at[2]) * at[4] + 0.1; Gp.set(at[0] + fV.x * along - rV.x * 0.36, at[1] + 0.105, at[2] + fV.z * along - rV.z * 0.36);
+        Tg.lerpVectors(W0, Gp, s); Tg.y += Math.sin(Math.PI * s) * 0.05;
+        const l1 = E0.distanceTo(S0), l2 = W0.distanceTo(E0); nV.subVectors(Tg, S0); const d = nV.length(); nV.divideScalar(d); const k = Math.max(1, d / (0.985 * (l1 + l2))), a1 = l1 * k, a2 = l2 * k, al = (a1 * a1 - a2 * a2 + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, a1 * a1 - al * al));
+        pV.copy(fV).addScaledVector(rV, -0.3); pV.addScaledVector(nV, -pV.dot(nV)).normalize(); Kn.copy(S0).addScaledVector(nV, al).addScaledVector(pV, hh); // the knee points ahead and a little out
+        basisOf(Mt, th.matrixWorld, x0.subVectors(E0, S0).clone(), x1.subVectors(Kn, S0).clone(), k, S0); basisOf(Mc, ca.matrixWorld, x0.subVectors(W0, E0).clone(), x1.subVectors(Tg, Kn).clone(), k, Kn);
+        x0.set(0, 1, 0).transformDirection(P.matrixWorld); Qp.setFromUnitVectors(x0, UP); Qr.identity().slerp(Qp, s); Mfo.copy(ft.matrixWorld).setPosition(0, 0, 0).premultiply(tmpM.makeRotationFromQuaternion(Qr)).setPosition(Tg); // the cycle's lean is taken out of the foot as it comes down
+        th.matrix.copy(tmpM.copy(th.parent.matrixWorld).invert()).multiply(Mt); ca.matrix.copy(tmpM.copy(Mt).invert()).multiply(Mc); ft.matrix.copy(tmpM.copy(Mc).invert()).multiply(Mfo);
+        for (const b of legL) b.matrixAutoUpdate = false; th.updateMatrixWorld(true); }
       if (!headOn && group.parent) { // first-person: each arm keeps its hand where it is on the grip, but starts from a shoulder under the camera
         for (const u of arms) u.ua.matrixAutoUpdate = u.fa.matrixAutoUpdate = u.hd.matrixAutoUpdate = true;
         const P = group.parent; P.updateWorldMatrix(true, false); group.updateMatrixWorld(true); tmpI.copy(P.matrixWorld).invert();

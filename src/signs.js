@@ -72,7 +72,7 @@ export function makeSigns(meta, lowtex) {
     const nameCell = (x, z) => { const kk = Math.floor((x - x0) / cell) + ',' + Math.floor((z - z0) / cell); let c = ncell.get(kk); if (!c) { const [cx, cz] = kk.split(',').map(Number); ncell.set(kk, (c = { rows: [], idx: new Map(), quads: [], posts: [], x: x0 + (cx + 0.5) * cell, z: z0 + (cz + 0.5) * cell })); } return c; };
     const rowOf = (c, name, kn, blue) => { const key = (blue ? 'b' : 'g') + name; let i = c.idx.get(key); if (i === undefined) { if (c.rows.length >= 30) return -1; i = c.rows.length; c.rows.push({ name, kn: kn || '', blue }); c.idx.set(key, i); } return i; };
     let nBoards = 0, ri = 0;
-    for (const rd of roads.list) { if (!rd.name || rd.k > 4 || rd.len < 24) continue; if ((ri++ & 31) === 0) yield 's6'; if (rd.len < 90 && hash(rd.i * 17 + 3) > 0.3) continue;
+    for (const rd of roads.list) { if (!rd.name || rd.h || rd.k > 4 || rd.len < 24) continue; if ((ri++ & 31) === 0) yield 's6'; if (rd.len < 90 && hash(rd.i * 17 + 3) > 0.3) continue;
       for (let s = Math.min(9, rd.len / 2); s < rd.len; s += 260) { roads.at(rd, s, rd.w / 2 + 0.7, P); const x = P.x, z = P.z; if (!inside(x, z)) continue; let dup = false; for (const o of seen.near(x, z, 170, tmp)) if (o.n === rd.name && Math.hypot(o.x - x, o.z - z) < 170) { dup = true; break; } if (dup) continue; const c = nameCell(x, z), row = rowOf(c, rd.name, rd.kn, false); if (row < 0) continue; seen.add({ n: rd.name, x, z }, x, z, x, z); nBoards++;
         for (const sgn of [1, -1]) c.quads.push({ x, z, y: 2.75, w: 1.5, h: 0.42, nx: -P.dx * sgn, nz: -P.dz * sgn, row, u1: 1 });
         c.posts.push(x + P.dz * 0.55, z - P.dx * 0.55, x - P.dz * 0.55, z + P.dx * 0.55); } }

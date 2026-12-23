@@ -39,7 +39,7 @@ export function* placeSteps(E) {
   yield 'p0d';
   const nearTree = (x, z, r) => { for (const t of tg.at(x, z)) if (Math.hypot(t.x - x, t.z - z) < t.r + r) return t; return null; };
   const occ = new Grid(8);
-  const blocked = (x, z, r) => { for (const o of occ.at(x, z)) if (Math.hypot(o.x - x, o.z - z) < o.r + r) return true; return false; };
+  const DK = roads.decks || null; const blocked = (x, z, r) => { if (DK && DK.covers(x, z, r + 0.9)) return true; /* under or on a flyover */ for (const o of occ.at(x, z)) if (Math.hypot(o.x - x, o.z - z) < o.r + r) return true; return false; };
   const claim = (x, z, r, solid = true) => { occ.add({ x, z, r }, x - r - 2.2, z - r - 2.2, x + r + 2.2, z + r + 2.2); if (solid) solidC(x, z, r); };
   const claimSeg = (ax, az, bx, bz, r, solid = true) => { const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 1.0)); for (let i = 0; i <= n; i++) { const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t; occ.add({ x, z, r }, x - r - 2.2, z - r - 2.2, x + r + 2.2, z + r + 2.2); } if (solid) solidS(ax, az, bx, bz, r); };
   // a spot off the road, outside buildings, not on a tree or anything already placed
@@ -96,7 +96,7 @@ export function* placeSteps(E) {
   // 2. medians between the two carriageways of a divided road
   // =====================================================================================
   let medianLen = 0; const oppo = (r) => (q) => q !== r && q.ow && q.k <= 1 && q.name === r.name;
-  for (const r of roads.list) { yield 'p4'; if (!r.ow || r.k > 1 || !r.name || r.len < 30) continue; const f = oppo(r), tint = RAILC[Math.floor(hash(r.name.length * 31 + r.name.charCodeAt(0)) * RAILC.length)]; let prev = null, runLen = 0;
+  for (const r of roads.list) { yield 'p4'; if (r.h || !r.ow || r.k > 1 || !r.name || r.len < 30) continue; const f = oppo(r), tint = RAILC[Math.floor(hash(r.name.length * 31 + r.name.charCodeAt(0)) * RAILC.length)]; let prev = null, runLen = 0;
     const endRun = () => { if (prev && runLen > 3) inst(0, 'medianEnd', prev.x, prev.y, prev.z, 0); prev = null; runLen = 0; };
     for (let s = 1; s < r.len; s += 2) { roads.at(r, s, 0, P); const rx = -P.dz, rz = P.dx; const n = roads.nearest(P.x + rx * (r.w / 2 + 1), P.z + rz * (r.w / 2 + 1), 26, f);
       if (!n || n.r.i < r.i || n.dx * P.dx + n.dz * P.dz > -0.75) { endRun(); continue; } const ox = n.px - P.x, oz = n.pz - P.z, d = ox * rx + oz * rz; if (d < 3 || Math.abs(ox * P.dx + oz * P.dz) > 6) { endRun(); continue; }
@@ -175,7 +175,7 @@ export function* placeSteps(E) {
   // 5. kerbside railings on the big roads; tree guards
   // =====================================================================================
   let railLen = 0;
-  for (const r of roads.list) { yield 'p10'; if (r.k > 1 || r.sw < 2.4 || r.len < 24) continue; const tint = RAILC[Math.floor(hash(r.name ? r.name.length * 17 + r.name.charCodeAt(1) : r.i) * RAILC.length)];
+  for (const r of roads.list) { yield 'p10'; if (r.h || r.k > 1 || r.sw < 2.4 || r.len < 24) continue; const tint = RAILC[Math.floor(hash(r.name ? r.name.length * 17 + r.name.charCodeAt(1) : r.i) * RAILC.length)];
     for (const sd of r.ow ? [1] : [1, -1]) { let prev = null; for (let s = 1.5; s < r.len - 1; s += 2) { const on = hash(r.i * 91 + Math.floor(s / 34) * 7 + sd) < (r.k === 0 ? 0.62 : 0.5); roads.at(r, s, sd * (r.w / 2 + 0.24), P);
       if (!on || nearJ(r, s, 2.5) || nearCrossing(P.x, P.z, 5.5) || nearBus(P.x, P.z, 11) || clear(P.x, P.z, r) < 0.2 || blocked(P.x, P.z, -0.12) || inBld(P.x, P.z, 0.3) || nearTree(P.x, P.z, 0.12)) { if (prev) inst(0, 'railPost', prev.x, GY, prev.z, 0, 1, tint); prev = null; continue; }
       if (prev) { const L = Math.hypot(P.x - prev.x, P.z - prev.z); inst(0, 'rail', prev.x, GY, prev.z, yawX(P.x - prev.x, P.z - prev.z), 1, tint, null, L / 2); claimSeg(prev.x, prev.z, P.x, P.z, 0.08); railLen += L; }

@@ -64,7 +64,7 @@ export function makeClutter({ meta, uniforms }) {
   function* tileSteps({ city, roads, ground, bld, trees, rect = null }) {
     const t1 = performance.now(), mine = [], grid = new Grid(8), boards = [], inR = rect ? (x, z) => x >= rect.x0 && x < rect.x1 && z >= rect.z0 && z < rect.z1 : () => true;
     const own = (tier, x, z) => { const c = cellAt(tier, x, z); if (!c.owned) { c.owned = true; mine.push(c); } return c; };
-    const inst = (tier, name, x, y, z, ry = 0, s = 1, ta = null, tb = null, sx = 0, rx = 0) => { if (!inR(x, z)) return; own(tier, x, z).inst.push([name, x, y, z, ry, s, ta, tb, sx, rx]); counts[name] = (counts[name] || 0) + 1; };
+    const inst = (tier, name, x, y, z, ry = 0, s = 1, ta = null, tb = null, sx = 0, rx = 0) => { if (!inR(x, z)) return; if (roads.decks && roads.decks.covers(x, z, 0.9)) return; /* nothing stands under a flyover or through its deck */ own(tier, x, z).inst.push([name, x, y, z, ry, s, ta, tb, sx, rx]); counts[name] = (counts[name] || 0) + 1; };
     const job = (tier, x, z, fn) => { if (!inR(x, z)) return; own(tier, x, z).jobs.push(fn); };
     const solidC = (x, z, r) => { if (!inR(x, z)) return; const pad = 0.6; grid.add({ x, z, r }, x - r - pad, z - r - pad, x + r + pad, z + r + pad); stats.circles++; };
     const solidS = (ax, az, bx, bz, r) => { if (!inR((ax + bx) / 2, (az + bz) / 2)) return; const pad = 0.6; grid.add({ ax, az, bx, bz, r }, Math.min(ax, bx) - r - pad, Math.min(az, bz) - r - pad, Math.max(ax, bx) + r + pad, Math.max(az, bz) + r + pad); stats.capsules++; };

@@ -24,7 +24,7 @@ export function buildLitter({ roads, ground, trees }) {
   // near it is noted (cheap), and the leaves are laid from that. A square is dropped again once it is far behind.
   const CELL = 64, cells = new Map(); let seed = 1, samples = 0; const rnd = () => hash(seed++), tmp = [], tmpT = [];
   const sample = (gx, gz) => { const d = [], cx = (gx + 0.5) * CELL, cz = (gz + 0.5) * CELL;
-    for (const it of roads.grid.near(cx, cz, CELL * 0.71 + 13, tmp)) { const r = it.r; if (r.k > 5 || r.len < 12) continue; const i = it.s / 2, p = r.p, ax = p[it.s], az = p[it.s + 1], L = r.cum[i + 1] - r.cum[i]; if (!(L > 0.01)) continue; const dx = (p[it.s + 2] - ax) / L, dz = (p[it.s + 3] - az) / L;
+    for (const it of roads.grid.near(cx, cz, CELL * 0.71 + 13, tmp)) { const r = it.r; if (r.h || r.k > 5 || r.len < 12) continue; const i = it.s / 2, p = r.p, ax = p[it.s], az = p[it.s + 1], L = r.cum[i + 1] - r.cum[i]; if (!(L > 0.01)) continue; const dx = (p[it.s + 2] - ax) / L, dz = (p[it.s + 3] - az) / L;
       const ry = (r.sett ? 0.012 : 0) + 0.027, half = r.w / 2, j = r.j;
       for (let s = Math.floor(r.cum[i]) + 0.5; s < r.cum[i + 1]; s += 1) { if (s < r.cum[i]) continue; let clear = true; for (let q = 0; q < j.length; q += 2) if (Math.abs(s - r.cum[j[q]]) < j[q + 1] + 0.6) { clear = false; break; } if (!clear) continue; const t = s - r.cum[i];
         for (const side of [-1, 1]) { const kx = ax + dx * t + dz * side * half, kz = az + dz * t - dx * side * half; if (Math.floor(kx / CELL) !== gx || Math.floor(kz / CELL) !== gz) continue;

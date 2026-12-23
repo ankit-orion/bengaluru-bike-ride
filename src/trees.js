@@ -257,7 +257,7 @@ export async function makeTreeField(uniforms) {
     yield 't3'; const T = city.trees, list = [], grid = new Grid(16);
     for (let i = 0; i < T.length; i += 4) {
       if ((i & 1023) === 0) yield 't4';
-      const x = T[i] / 100, z = T[i + 1] / 100, size = T[i + 2] / 100, n = i / 4, h1 = hash(n * 7 + 3), h2 = hash(n * 13 + 5), h3 = hash(n * 29 + 11), street = nearRoad(x, z);
+      const x = T[i] / 100, z = T[i + 1] / 100, size = T[i + 2] / 100, n = i / 4, h1 = hash(n * 7 + 3), h2 = hash(n * 13 + 5), h3 = hash(n * 29 + 11), street = nearRoad(x, z); if (city.decks && city.decks.covers(x, z, 1.6)) continue; /* no tree grows through a flyover */
       const sp = street ? (h1 < 0.6 ? SM : JAC) : (h1 < 0.3 ? JAC : h1 < 0.56 ? I1 : h1 < 0.78 ? I2 : SM);
       // the record's size (0.65 to 1.5) becomes a gentler spread of heights; street trees stay a little smaller so the trunk fits the footpath
       let s = 0.8 + (size - 0.65) * 0.47; if (street && sp !== SM) s *= 0.78;

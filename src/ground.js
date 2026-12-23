@@ -59,8 +59,12 @@ export function* groundSteps(city, mats, roads, store = makeGroundStore(city.met
           for (let i = 0, n = ring.length; i < n; i += 2) { const ax = ring[i], az = ring[i + 1], bx = ring[(i + 2) % n], bz = ring[(i + 3) % n]; if (onEdge(ax, az, bx, bz)) continue; const L = Math.hypot(bx - ax, bz - az); if (L < 0.02) continue;
             const nr = roads.nearest((ax + bx) / 2, (az + bz) / 2, 14, (r) => r.k <= 5); const main = nr && nr.r.k <= 1; const nx = (bz - az) / L, nz = -(bx - ax) / L;
             const pieces = Math.max(1, Math.round(L / 1.2));
-            for (let s = 0; s < pieces; s++) { const t0 = s / pieces, t1 = (s + 1) / pieces; const yellow = main && (Math.floor((run + s)) % 2 === 0); const col = main ? (yellow ? [0.95, 0.72, 0.08] : [0.09, 0.09, 0.09]) : [0.86, 0.85, 0.82]; const top = main ? [0.8, 0.79, 0.76] : [0.9, 0.89, 0.86]; const KT = KERB + 0.012, KW = 0.17;
-              const x0s = ax + (bx - ax) * t0, z0s = az + (bz - az) * t0, x1s = ax + (bx - ax) * t1, z1s = az + (bz - az) * t1, u0 = run + s, u1 = run + s + 1;
+            // A kerb on a main road is painted yellow and black a stone at a time, so each stone is its own piece. Everywhere else the
+            // stones are one colour, and the whole edge is laid as one piece with the texture running the same number of stones
+            // along it: the same picture, from a sixteenth of the points (the kerbs were over half of the city's shapes in memory).
+            const step = main ? 1 : pieces;
+            for (let s = 0; s < pieces; s += step) { const t0 = s / pieces, t1 = (s + step) / pieces; const yellow = main && (Math.floor((run + s)) % 2 === 0); const col = main ? (yellow ? [0.95, 0.72, 0.08] : [0.09, 0.09, 0.09]) : [0.86, 0.85, 0.82]; const top = main ? [0.8, 0.79, 0.76] : [0.9, 0.89, 0.86]; const KT = KERB + 0.012, KW = 0.17;
+              const x0s = ax + (bx - ax) * t0, z0s = az + (bz - az) * t0, x1s = ax + (bx - ax) * t1, z1s = az + (bz - az) * t1, u0 = run + s, u1 = run + s + step;
               // the face looks at the road (its normal is the reverse of the inward one), and a stone lies along the top
               const a = kg.v({ position: [x0s, 0, z0s], normal: [-nx, 0, -nz], uv: [u0, 0], color: col }), b = kg.v({ position: [x1s, 0, z1s], normal: [-nx, 0, -nz], uv: [u1, 0], color: col }), c = kg.v({ position: [x1s, KT, z1s], normal: [-nx, 0, -nz], uv: [u1, 0.15], color: col }), d = kg.v({ position: [x0s, KT, z0s], normal: [-nx, 0, -nz], uv: [u0, 0.15], color: col });
               kg.quad(a, b, c, d);

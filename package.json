@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "data": "node pipeline/build.mjs",
+    "data": "node --max-old-space-size=8192 pipeline/build.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"

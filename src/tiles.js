@@ -1,4 +1,4 @@
-import { disposeTree } from './core.js';
+import { disposeTree, KEEP } from './core.js';
 import { decodeTile, keyCells, gunzip } from './tilecodec.js';
 import { groundSteps } from './ground.js';
 import { buildingSteps } from './buildings.js';
@@ -71,7 +71,13 @@ export function makeTiles(o) {
   }
   // pieces waiting to go into the picture: [object, its tile] pairs; ([object, null, tile]: one that is not a chunk the world lists)
   const showing = []; let showAt = 0;
-  const show = (n) => { while (n > 0 && showAt < showing.length) { const c = showing[showAt++]; let T = showing[showAt++], chunk = true; if (T === null) { T = showing[showAt++]; chunk = false; } if (T.state === 'gone') continue; scene.add(c); if (chunk) state.chunks.push(c); n--; } if (showAt >= showing.length) { showing.length = 0; showAt = 0; } };
+  // Once a piece's shapes are on the graphics card, the copy of them in ordinary memory is let go: nothing reads it again, and it was
+  // about 75 MB a tile (600 MB for the city round the rider). Shapes that move or are shared between tiles keep theirs.
+  function letGo() { this.array = null; }
+  const lean = (c) => c.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return; const g = o.geometry; if (!g || g.isInstancedBufferGeometry || KEEP.has(g) || g.userData.lean) return; g.userData.lean = true;
+    if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox();
+    for (const k in g.attributes) { const at = g.attributes[k]; if (at.isBufferAttribute && !at.isInstancedBufferAttribute) at.onUpload(letGo); } if (g.index) g.index.onUpload(letGo); });
+  const show = (n) => { while (n > 0 && showAt < showing.length) { const c = showing[showAt++]; let T = showing[showAt++], chunk = true; if (T === null) { T = showing[showAt++]; chunk = false; } if (T.state === 'gone') continue; lean(c); scene.add(c); if (chunk) state.chunks.push(c); n--; } if (showAt >= showing.length) { showing.length = 0; showAt = 0; } };
   // run the tile being built for about `ms` milliseconds; true when it is finished
   function work(ms) {
     if (!active) return true; const T = active, t0 = performance.now(); let t = t0, r;
